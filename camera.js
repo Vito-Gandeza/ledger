@@ -1,0 +1,350 @@
+"use strict";
+// Part of Ledger. Loaded after render.js and before app.js, as a plain classic script.
+// The Camera tab: a what-if for buying a camera on BillEase, and then a tracker once it is bought.
+//
+// The question it answers: "If I take this plan, does my money ever go below zero?"
+// It walks every day from today, not every week, because a payment due on a Sunday and an
+// allowance landing on a Monday can dip below zero in between and a weekly total hides that.
+//
+// BillEase's flexible plan, measured on checkout.billease.ph (26 Nov 2026) by driving the
+// down-payment and term sliders: 60 quotes, term 6/9/12/18/24 months, weekly and every 2
+// weeks, down payment in steps of PHP 100. Every one is reproduced to the peso by an
+// amortised loan at 0.96% a week (1.92% for the fortnightly plan), 4 weekly or 2 fortnightly
+// payments per month, the payment rounded UP. That is 3.84% a month on the amount financed.
+// BillEase can change it; check the number it shows at checkout against the one here.
+
+const BE = {
+  rate: {week: 0.0096, "2weeks": 0.0192},
+  perMonth: {week: 4, "2weeks": 2},
+  terms: [6, 9, 12, 18, 24],
+  days: {week: 7, "2weeks": 14},
+  label: {week: "weekly", "2weeks": "every 2 weeks"},
+};
+const bePay = (financed, months, freq) => {
+  if(!(financed > 0)) return 0;
+  const r = BE.rate[freq], n = months * BE.perMonth[freq];
+  return Math.ceil(financed * r / (1 - Math.pow(1 + r, -n)) - 1e-9);
+};
+
+const CAM_DEF = {name:"Sony A6400", price:50999, down:9800, months:12, freq:"week", start:"", cushion:1000,
+                 expect:0, loanId:"", committed:false};
+const camTop = price => Math.max(0, Math.floor(price / 100) * 100);
+
+// What is stored is whatever the person last typed; this is what the rest of the code reads.
+function camOf(){
+  const c = {...CAM_DEF, ...(S.camera || {})};
+  c.price = r2(c.price) > 0 ? r2(c.price) : CAM_DEF.price;
+  c.down = Math.min(camTop(c.price), Math.max(0, Math.round((Number(c.down) || 0) / 100) * 100));
+  c.months = BE.terms.includes(+c.months) ? +c.months : 12;
+  if(!BE.perMonth[c.freq]) c.freq = "week";
+  c.cushion = Math.max(0, r2(c.cushion));
+  c.expect = [0, 1, 2, 4, 8].includes(+c.expect) ? +c.expect : 0;
+  if(!/^\d{4}-\d\d-\d\d$/.test(c.start || "")) c.start = "";
+  c.name = String(c.name || "").trim() || CAM_DEF.name;
+  c.committed = !!c.committed && !!loan(c.loanId);
+  return c;
+}
+function camPlan(c){
+  const financed = r2(c.price - c.down), per = BE.perMonth[c.freq], step = BE.days[c.freq];
+  const pay = bePay(financed, c.months, c.freq), n = pay > 0 ? c.months * per : 0;
+  const start = c.start || addDays(today(), step);
+  const dates = Array.from({length:n}, (_, i) => addDays(start, i * step));
+  return {financed, pay, n, step, start, dates, total:r2(c.down + pay * n), interest:r2(pay * n - financed)};
+}
+
+// ---------- the walk through the days ----------
+const CAM_H = 740;                         // days looked at: a little over two years
+function camBase(camLoanId){
+  const t0 = today(), A = S.allowance, last = A?.lastAdded || "";
+  const inn = new Array(CAM_H).fill(0), oth = new Array(CAM_H).fill(0), cam = new Array(CAM_H).fill(0);
+  if(A){
+    // an allowance already added (or auto-added) is in the balance; only later ones are income
+    const first = (A.weekday - new Date(t0 + "T00:00:00").getDay() + 7) % 7;
+    for(let i = first; i < CAM_H; i += 7) if(addDays(t0, i) > last) inn[i] += A.amount;
+  }
+  for(const L of S.loans) for(const it of unpaid(L)){
+    const d = daysTo(it.due); if(d < 0 || d >= CAM_H) continue;
+    if(L.id === camLoanId) cam[d] += it.amount; else oth[d] += it.amount;
+  }
+  // overdue payments are one backlog that has to be found first, so they come off today's money
+  const liq0 = r2(S.accounts.reduce((s, a) => s + a.bal, 0) - arrearsTotal());
+  return {t0, inn, oth, cam, liq0};
+}
+const camOffsets = (dates) => dates.map(d => Math.max(0, daysTo(d))).filter(d => d < CAM_H);
+// Dues are taken before the allowance lands on the same day, so the low point is the honest one.
+function camSim(B, down, pay, offs, full){
+  let bal = B.liq0 - down, min = bal, minDay = -1, p = 0;
+  const end = full ? [] : null, low = full ? [] : null;
+  for(let i = 0; i < CAM_H; i++){
+    bal -= B.oth[i] + B.cam[i];
+    while(p < offs.length && offs[p] === i){ bal -= pay; p++; }
+    if(bal < min){ min = bal; minDay = i; }
+    if(full) low.push(bal);
+    bal += B.inn[i];
+    if(full) end.push(bal);
+  }
+  return {min:r2(min), minDay, end, low, open:r2(B.liq0 - down)};
+}
+const camWhen = d => d < 0 ? today() : addDays(today(), d);
+
+// The cheapest plan (least paid in all) that never goes below the cushion, over every
+// down payment, term and frequency. If none works, the one that comes closest.
+function camBest(c, B){
+  const cap = Math.min(camTop(c.price), Math.max(0, Math.floor((B.liq0 - c.cushion) / 100) * 100));
+  let safe = null, near = null;
+  for(const freq of Object.keys(BE.perMonth)) for(const months of BE.terms){
+    const step = BE.days[freq], start = c.start || addDays(today(), step), per = BE.perMonth[freq];
+    for(let down = 0; down <= cap; down += 100){
+      const pay = bePay(c.price - down, months, freq), n = pay > 0 ? months * per : 0;
+      const offs = camOffsets(Array.from({length:n}, (_, i) => addDays(start, i * step)));
+      const s = camSim(B, down, pay, offs), cost = down + pay * n, ok = s.min >= c.cushion;
+      const cand = {down, months, freq, pay, n, cost, min:s.min, ok};
+      if(ok && (!safe || cost < safe.cost || (cost === safe.cost && s.min > safe.min))) safe = cand;
+      if(!near || s.min > near.min) near = cand;
+    }
+  }
+  return safe || near;
+}
+
+// ---------- the person's own state ----------
+let camMsg = "", camT = 0;
+function camSet(patch, soft){
+  S.camera = {...(S.camera || {}), ...patch};
+  if(soft){ renderCamera(); clearTimeout(camT); camT = setTimeout(()=>{ save(); renderSyncBtn(); queuePush(); pushHistory(); }, 350); }
+  else render();
+}
+const camPhp = n => (n < 0 ? "-" : "") + "₱" + Math.abs(Math.round(n)).toLocaleString("en-PH");
+const camSigned = n => (n < 0 ? "−" : "+") + "₱" + Math.abs(Math.round(n)).toLocaleString("en-PH");
+const camMonth = ym => new Date(ym + "-01T00:00:00").toLocaleDateString("en-PH", {month:"short", year:"numeric"});
+
+// ---------- drawing ----------
+function renderCamera(){
+  const root = document.querySelector('[data-view="camera"]'); if(!root) return;
+  const c = camOf(), done = c.committed, L = done ? loan(c.loanId) : null;
+  const B = camBase(done ? c.loanId : ""), P = camPlan(c);
+  const offs = done ? [] : camOffsets(P.dates);
+  const R = camSim(B, done ? 0 : c.down, P.pay, offs, true);
+  const W = owedToMeRaw(), e = c.expect;
+  const ok = R.min >= c.cushion;
+  const A = S.allowance;
+
+  // -- the controls keep their focus while you drag, so only their values are touched
+  const setV = (id, v) => { const el = $(id); if(el && document.activeElement !== el) el.value = v; };
+  setV("#camName", c.name); setV("#camPrice", c.price); setV("#camStart", P.start); setV("#camCushion", c.cushion);
+  const rg = $("#camDown"); rg.max = camTop(c.price); if(document.activeElement !== rg) rg.value = c.down;
+  setV("#camDownNum", c.down);
+  $("#camDownMax").textContent = camPhp(camTop(c.price));
+  $("#camDownPct").textContent = c.price ? Math.round(c.down / c.price * 100) + "% of the price" : "";
+  document.querySelectorAll('input[name="camTerm"]').forEach(i => i.checked = +i.value === c.months);
+  document.querySelectorAll('input[name="camFreq"]').forEach(i => i.checked = i.value === c.freq);
+  $("#camFields").disabled = done;
+  $("#camState").textContent = done ? "On your Loans tab" : "Not bought yet";
+
+  // -- the answer, first
+  let head, sub, pill;
+  if(done){
+    const rest = unpaid(L), paid = (L.items || []).length - rest.length;
+    head = rest.length ? `${rest.length} payment${rest.length > 1 ? "s" : ""} to go.` : "Paid off.";
+    sub = rest.length ? `${paid} of ${L.items.length} paid. Next ${camPhp(rest[0].amount)} on ${niceY(rest[0].due)}. ` +
+      (ok ? `You stay above ${camPhp(c.cushion)} the whole way.` : `But you'd run short ${camPhp(c.cushion - R.min)} around ${nice(camWhen(R.minDay))}.`) : "";
+    pill = ok ? ["on", "On track"] : ["warn", "Tight"];
+  } else if(!A){
+    head = "Set your allowance first.";
+    sub = "Without a weekly allowance this assumes no income at all, so nothing can look safe.";
+    pill = ["warn", "No income set"];
+  } else if(ok){
+    head = `You stay above ${camPhp(c.cushion)} the whole way.`;
+    sub = `Lowest point ${camPhp(R.min)} on ${nice(camWhen(R.minDay))}, after ${camPhp(c.down)} down and ${camPhp(P.pay)} ${BE.label[c.freq]} for ${P.n} payments.`;
+    pill = ["on", "Safe"];
+  } else {
+    const first = R.low.findIndex(v => v < c.cushion);
+    head = R.min < 0 ? `You'd run short around ${nice(camWhen(R.minDay))}.` : `You'd dip under your ${camPhp(c.cushion)} cushion.`;
+    sub = R.minDay < 0
+      ? `The ${camPhp(c.down)} down payment alone is more than the ${camPhp(B.liq0)} you hold today.`
+      : `Lowest point ${camPhp(R.min)} on ${nice(camWhen(R.minDay))}; first below your cushion on ${nice(camWhen(first))}.`;
+    pill = [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
+  }
+  $("#camVerdict").innerHTML = `<div class="verdict">
+    <div class="vmain">
+      <div class="eyebrow">${esc(c.name)} on BillEase ${W > 0 && !done ? `· ${money(W)} owed to you, not counted` : ""}</div>
+      <h2 class="vhead">${head}</h2>
+      <p class="sub vsub">${sub}${camMsg ? ` <b>${camMsg}</b>` : ""}</p>
+      <div class="acts">
+        <span class="pill ${pill[0]}">${pill[1]}</span>
+        ${done ? `<button class="btn ghost bad" data-cam-remove>Remove from Loans</button>`
+               : `<button class="btn ${ok ? "" : "primary"}" data-cam-best>Find the best plan</button>
+                  <button class="btn ${ok ? "primary" : ""}" data-cam-commit ${P.pay > 0 ? "" : "disabled"}>Add to my loans</button>`}
+      </div>
+    </div>
+    <div class="vfig">
+      <div><span class="eyebrow">In your wallets today</span><b class="num">${camPhp(B.liq0)}</b></div>
+      <div><span class="eyebrow">${done ? "Payment" : "Paying BillEase"}</span><b class="num">${P.pay ? camPhp(P.pay) : "—"}<small> ${P.pay ? BE.label[c.freq] : ""}</small></b></div>
+      <div><span class="eyebrow">Lowest point</span><b class="num ${R.min < 0 ? "bad" : ""}">${camPhp(R.min)}</b><span class="sub">${nice(camWhen(R.minDay))}</span></div>
+    </div>
+  </div>`;
+
+  // -- the figures for the chosen plan
+  if(done){
+    const rest = unpaid(L);
+    $("#camResult").innerHTML = `<div class="camfacts">
+      <div class="fact"><span>Still to pay</span><b class="num">${money(r2(rest.reduce((s, i) => s + i.amount, 0)))}</b></div>
+      <div class="fact"><span>Paid so far</span><b class="num">${money(r2((L.items || []).filter(i => i.paid).reduce((s, i) => s + i.amount, 0)))}</b></div>
+      <div class="fact"><span>Last payment</span><b class="num">${rest.length ? niceY(rest[rest.length - 1].due) : "—"}</b></div>
+    </div>
+    <p class="sub camnote">Mark each payment paid on the Loans tab. The ${camPhp(c.down)} down payment came out of your wallet at checkout, so update that balance if you haven't.</p>`;
+  } else {
+    const apr = P.n ? loanAPR({freq:c.freq, items:P.dates.map(d => ({due:d, amount:P.pay}))}, P.financed) : null;
+    $("#camResult").innerHTML = `<div class="camhero"><b class="num">${camPhp(P.pay)}</b><span> ${BE.label[c.freq]} for ${c.months} months</span></div>
+    <p class="sub">${P.n} payments${P.n ? `, the first on ${niceY(P.start)}, the last on ${niceY(P.dates[P.n - 1])}` : ""}.</p>
+    <dl class="camfacts">
+      <div class="fact"><dt>Down payment today</dt><dd class="num">${camPhp(c.down)}</dd></div>
+      <div class="fact"><dt>BillEase finances</dt><dd class="num">${camPhp(P.financed)}</dd></div>
+      <div class="fact"><dt>Interest</dt><dd class="num">${camPhp(P.interest)}</dd></div>
+      <div class="fact"><dt>You pay in all</dt><dd class="num"><b>${camPhp(P.total)}</b></dd></div>
+      <div class="fact"><dt>Same as a yearly rate of</dt><dd class="num">${apr == null ? "—" : Math.round(apr) + "%"}</dd></div>
+    </dl>
+    <p class="sub camnote">BillEase charges about 3.84% a month on what it finances. Checked against its checkout on 26 Nov 2026: if the figure there differs from this one, trust BillEase.</p>`;
+  }
+
+  // -- every term and frequency at this down payment
+  let opts = `<div class="ogrid"><span></span><b>Weekly</b><b>Every 2 weeks</b>`;
+  for(const months of BE.terms){
+    opts += `<span class="olab">${months} months</span>`;
+    for(const freq of ["week", "2weeks"]){
+      const pay = bePay(c.price - c.down, months, freq), n = pay > 0 ? months * BE.perMonth[freq] : 0;
+      const start = c.start || addDays(today(), BE.days[freq]);
+      const s = camSim(B, c.down, pay, camOffsets(Array.from({length:n}, (_, i) => addDays(start, i * BE.days[freq]))));
+      const good = s.min >= c.cushion, on = !done && months === c.months && freq === c.freq;
+      opts += `<button type="button" class="ocell ${on ? "on" : ""}" data-cam-pick="${months}|${freq}" aria-pressed="${on}" ${done ? "disabled" : ""}>
+        <b class="num">${camPhp(pay)}</b><span class="${good ? "ok" : "bad"}">${good ? "Safe · low " + camPhp(s.min) : s.min < 0 ? "Short " + camPhp(-s.min) : "Under cushion · low " + camPhp(s.min)}</span>
+        <span class="dim">${camPhp(c.down + pay * n)} in all</span></button>`;
+    }
+  }
+  $("#camOpts").innerHTML = opts + "</div>";
+  $("#camOptsNote").textContent = `At ${camPhp(c.down)} down, keeping ${camPhp(c.cushion)} spare`;
+
+  // -- week by week: solid = money you would have, hatched = still owed to you
+  const lastOff = done ? (unpaid(L).length ? daysTo(unpaid(L)[unpaid(L).length - 1].due) : 0) : (offs.length ? offs[offs.length - 1] : 0);
+  const weeks = Math.min(Math.floor(CAM_H / 7), Math.max(12, Math.ceil(lastOff / 7) + 3));
+  const pts = [];
+  for(let w = 0; w < weeks; w++){
+    const idx = w * 7 + 6, arrived = e > 0 && w >= e;
+    pts.push({w, bal:r2(R.end[idx] + (arrived ? W : 0)), wait: arrived ? 0 : W});
+  }
+  const hi = Math.max(1, ...pts.map(p => p.bal + p.wait)), lo = Math.min(0, ...pts.map(p => p.bal));
+  const VW = 720, VH = 190, pad = 8, span = hi - lo, y = v => pad + (VH - 2 * pad) * (hi - v) / span, y0 = y(0);
+  const bw = VW / pts.length;
+  const bars = pts.map((p, i) => {
+    const x = (i * bw + bw * 0.16).toFixed(1), w = (bw * 0.68).toFixed(1);
+    const hat = p.wait > 0 ? `<rect class="hat" x="${x}" y="${y(p.bal + p.wait).toFixed(1)}" width="${w}" height="${Math.max(1, y(p.bal) - y(p.bal + p.wait)).toFixed(1)}"/>` : "";
+    const top = Math.min(y(p.bal), y0), h = Math.max(1, Math.abs(y(p.bal) - y0));
+    return hat + `<rect class="${p.bal < c.cushion ? (p.bal < 0 ? "neg" : "low") : "pos"}" x="${x}" y="${top.toFixed(1)}" width="${w}" height="${h.toFixed(1)}"/>`;
+  }).join("");
+  const cut = c.cushion > 0 ? `<line class="cut" x1="0" x2="${VW}" y1="${y(c.cushion).toFixed(1)}" y2="${y(c.cushion).toFixed(1)}"/>` : "";
+  $("#camChart").innerHTML = `<div class="camchartwrap"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Money at the end of each of the next ${weeks} weeks">
+      <defs><pattern id="camHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="2.4"/></pattern></defs>
+      ${bars}${cut}<line class="zero" x1="0" x2="${VW}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}"/></svg>
+    <div class="wkaxis"><span>${nice(today())}</span><span class="${R.min < 0 ? "bad" : ""}">lowest ${camPhp(R.min)} · ${nice(camWhen(R.minDay))}</span><span>${nice(addDays(today(), weeks * 7 - 1))}</span></div>
+    <div class="camkey"><span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="pos" width="14" height="14" rx="3"/></svg>Money you'd have, end of each week</span>
+      ${W > 0 ? `<span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hat" x="1" y="1" width="12" height="12" rx="3"/></svg>Still owed to you, ${e ? `expected in ${e} week${e > 1 ? "s" : ""}` : "not counted"}</span>` : ""}
+      <span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="neg" width="14" height="14" rx="3"/></svg>Below zero</span></div></div>`;
+  $("#camChartNote").textContent = A ? `${money(A.amount)} allowance every ${WEEKDAYS[A.weekday]} counted` : "No allowance counted";
+
+  // -- who still owes you
+  const byP = new Map();
+  for(const o of receivables()){ const k = o.personId || "?"; byP.set(k, r2((byP.get(k) || 0) + owedAmount(o))); }
+  const rows = [...byP.entries()].sort((a, b) => b[1] - a[1]);
+  $("#camWait").innerHTML = rows.length ? `<div class="owedviz">
+      <div class="eyebrow">Still coming back to you</div><div class="catchbig ok num">${money(W)}</div>
+      <p class="sub">None of it is counted in the green bars until you say when it arrives.</p>
+      ${rows.map(([id, amt]) => { const p = person(id); return `<div class="owedrow"><span class="lbl">${esc(p ? p.name : "Someone")}</span>
+        <span class="track"><i class="pos" style="width:${Math.round(amt / W * 100)}%"></i></span><span class="num">${money(amt)}</span></div>`; }).join("")}
+    </div>
+    <div class="row"><label class="grow" for="camExpect" style="margin:0">If they pay me back</label>
+      <select id="camExpect" class="inline">${[[0, "Don't count it"], [1, "Within 1 week"], [2, "Within 2 weeks"], [4, "Within 4 weeks"], [8, "Within 8 weeks"]]
+        .map(([v, t]) => `<option value="${v}" ${v === e ? "selected" : ""}>${t}</option>`).join("")}</select></div>`
+    : `<div class="empty">Nobody owes you anything right now.</div>`;
+
+  // -- the allowance that makes this work
+  $("#camAllow").innerHTML = A ? `<div class="row"><div class="grow"><div class="name">${money(A.amount)} every ${WEEKDAYS[A.weekday]}</div>
+      <div class="sub">${A.auto ? "Added to " + esc(incomeAcc()?.name || "your wallet") + " automatically, no confirming." : "You confirm it each week on Today."}</div></div>
+      <label class="switch" style="margin:0"><input type="checkbox" id="camAuto" ${A.auto ? "checked" : ""}><span class="sl" aria-hidden="true"></span><span class="lb">Automatic</span></label>
+      <button class="btn mini" data-cam-allow>Change</button></div>`
+    : `<div class="row"><div class="grow"><div class="name">No allowance set</div><div class="sub">Set one so the weeks ahead count your income.</div></div>
+      <button class="btn primary mini" data-cam-allow>Set it up</button></div>`;
+
+  // -- month by month
+  const months = new Map(), t0 = today();
+  for(let i = 0; i < CAM_H; i++){
+    const d = addDays(t0, i), ym = d.slice(0, 7);
+    if(!months.has(ym)) months.set(ym, {ym, inn:0, oth:0, cam:0, end:0, low:Infinity, last:0});
+    const m = months.get(ym);
+    m.inn += B.inn[i]; m.oth += B.oth[i]; m.cam += B.cam[i] + (offs.includes(i) ? P.pay : 0);
+    m.end = R.end[i] + ((e > 0 && i >= 7 * e) ? W : 0); m.low = Math.min(m.low, R.low[i]); m.last = i;
+  }
+  if(!done && P.n) months.get(t0.slice(0, 7)).cam += c.down;
+  const lastYm = (done ? (unpaid(L).length ? unpaid(L)[unpaid(L).length - 1].due : t0) : (P.dates[P.n - 1] || t0)).slice(0, 7);
+  const list = [...months.values()].filter(m => m.ym <= lastYm || m.ym === lastYm);
+  const mrow = m => `<div class="mrow"><span class="mm">${camMonth(m.ym)}</span>
+      <span class="num ok" data-l="Allowance in">${m.inn ? camSigned(m.inn) : "—"}</span>
+      <span class="num" data-l="Other payments">${m.oth ? camSigned(-m.oth) : "—"}</span>
+      <span class="num" data-l="Camera">${m.cam ? camSigned(-m.cam) : "—"}</span>
+      <span class="num end ${m.end < 0 ? "bad" : ""}" data-l="Ends with"><b>${camPhp(m.end)}</b>${m.low < m.end - 1 ? `<small class="${m.low < 0 ? "bad" : "dim"}"> low ${camPhp(m.low)}</small>` : ""}</span></div>`;
+  // a two-year plan is 24 rows; the first eight are the ones that matter, the rest fold away
+  const SHOW = 8, rest = list.slice(SHOW);
+  $("#camMonths").innerHTML = `<div class="mrow mhead"><span>Month</span><span>Allowance in</span><span>Other payments</span><span>Camera</span><span>Ends with</span></div>` +
+    list.slice(0, SHOW).map(mrow).join("") +
+    (rest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${rest.length} more month${rest.length > 1 ? "s" : ""}, to ${camMonth(rest[rest.length - 1].ym)}</span></summary>${rest.map(mrow).join("")}</details>` : "") +
+    (W > 0 ? `<p class="sub camnote">${e ? `Includes the ${money(W)} owed to you from week ${e}.` : `Add ${money(W)} to any month once the people who owe you have paid.`}</p>` : "");
+}
+
+// ---------- events ----------
+const camOn = (sel, ev, fn) => { const el = $(sel); if(el) el.addEventListener(ev, fn); };
+camOn("#camName", "input", e => camSet({name:e.target.value}, true));
+camOn("#camPrice", "input", e => { const v = parseFloat(e.target.value); if(v > 0) camSet({price:v}, true); });
+camOn("#camDown", "input", e => camSet({down:+e.target.value}, true));
+camOn("#camDownNum", "change", e => camSet({down:Math.round((parseFloat(e.target.value) || 0) / 100) * 100}));
+camOn("#camStart", "change", e => camSet({start:e.target.value}));
+camOn("#camCushion", "input", e => camSet({cushion:Math.max(0, parseFloat(e.target.value) || 0)}, true));
+document.querySelectorAll('input[name="camTerm"]').forEach(i => i.addEventListener("change", () => { camMsg = ""; camSet({months:+i.value}); }));
+document.querySelectorAll('input[name="camFreq"]').forEach(i => i.addEventListener("change", () => { camMsg = ""; camSet({freq:i.value, start:""}); }));
+document.querySelector('[data-view="camera"]').addEventListener("change", e => {
+  if(e.target.id === "camExpect") camSet({expect:+e.target.value});
+  if(e.target.id === "camAuto"){ applyAllowance({weekday:S.allowance.weekday, amount:S.allowance.amount, auto:e.target.checked}); render(); }
+});
+document.querySelector('[data-view="camera"]').addEventListener("click", e => {
+  const t = e.target.closest("button"); if(!t) return;
+  const c = camOf();
+  if(t.dataset.camPick){ const [m, f] = t.dataset.camPick.split("|"); camMsg = ""; camSet({months:+m, freq:f, start:""}); }
+  if(t.hasAttribute("data-cam-allow")) askAllowance();
+  if(t.hasAttribute("data-cam-best")){
+    const B = camBase(""), b = camBest(c, B);
+    camMsg = b.ok ? `Picked the cheapest safe plan: ${camPhp(b.down)} down, ${b.months} months ${BE.label[b.freq]}.`
+                   : `No plan keeps you above ${camPhp(c.cushion)}. This one comes closest.`;
+    camSet({down:b.down, months:b.months, freq:b.freq, start:""});
+  }
+  if(t.hasAttribute("data-cam-commit")){
+    const P = camPlan(c); if(!(P.pay > 0)) return;
+    const Ln = {id:uid(), provider:"BillEase", label:c.name, ref:"", freq:c.freq, fromPerson:false, principal:P.financed, items:gen(P.start, P.n, c.freq, P.pay)};
+    S.loans.push(Ln);
+    S.camera = {...(S.camera || {}), loanId:Ln.id, committed:true, price:c.price, down:c.down, months:c.months, freq:c.freq, start:P.start};
+    logIt(`Added ${c.name}: ${camPhp(P.pay)} ${BE.label[c.freq]} x ${P.n} on BillEase, ${camPhp(c.down)} down`);
+    camMsg = ""; render();
+  }
+  if(t.hasAttribute("data-cam-remove") && confirm("Remove the camera from Loans? Payments you marked paid go with it.")){
+    S.loans = S.loans.filter(x => x.id !== c.loanId);
+    S.accounts.forEach(a => { if(a.loanId === c.loanId) a.loanId = ""; });
+    S.camera = {...(S.camera || {}), loanId:"", committed:false};
+    logIt(`Removed ${c.name} from loans`); render();
+  }
+});
+function askAllowance(){
+  const a = S.allowance;
+  const f = [
+    {name:"aday", label:"Which day", type:"select", value:a ? a.weekday : 1, options:WEEKDAYS.map((w, i) => ({v:i, t:"Every " + w}))},
+    {name:"aamt", label:"How much", type:"number", value:a ? a.amount : 2000, required:1},
+    {name:"aauto", label:"When it arrives", type:"select", value:(a ? a.auto : true) ? "1" : "0",
+      options:[{v:"1", t:"Add it for me automatically"}, {v:"0", t:"I confirm it each week"}]}];
+  f.hint = "Automatic starts with your next allowance. This week's is assumed to be in your balance already.";
+  ask("Weekly allowance", f, (v, d) => { if(v !== "ok") return; applyAllowance({weekday:d.aday, amount:d.aamt, auto:d.aauto === "1"}); render(); });
+}

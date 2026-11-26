@@ -142,7 +142,7 @@ body[data-state="empty"] > .wrap{margin-left:0}
 .view{display:none; flex-direction:column; gap:28px}
 body[data-tab="today"] .view[data-view="today"], body[data-tab="wallets"] .view[data-view="wallets"],
 body[data-tab="cards"] .view[data-view="cards"], body[data-tab="loans"] .view[data-view="loans"],
-body[data-tab="people"] .view[data-view="people"]{display:flex}
+body[data-tab="people"] .view[data-view="people"], body[data-tab="camera"] .view[data-view="camera"]{display:flex}
 .view > *, .stack > *{min-width:0}
 .stack{display:contents}
 @media (min-width:1180px){
@@ -150,7 +150,7 @@ body[data-tab="people"] .view[data-view="people"]{display:flex}
   body[data-tab] .view{display:none}
   body[data-tab="today"] .view[data-view="today"], body[data-tab="wallets"] .view[data-view="wallets"],
   body[data-tab="cards"] .view[data-view="cards"], body[data-tab="loans"] .view[data-view="loans"],
-  body[data-tab="people"] .view[data-view="people"]{display:grid}
+  body[data-tab="people"] .view[data-view="people"], body[data-tab="camera"] .view[data-view="camera"]{display:grid}
   .view{gap:28px 26px; align-items:start; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
   .view > .full{grid-column:1 / -1}
   .stack{display:flex; flex-direction:column; gap:28px}
@@ -534,6 +534,92 @@ details[open] > summary .chev{transform:rotate(90deg)}
 
 footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:13.5px}
 
+/* ---------- camera ---------- */
+.verdict{display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:20px 36px; padding:26px;
+  background:var(--card); border:1px solid var(--line); border-radius:var(--r)}
+.vhead{font-size:28px; line-height:1.15; letter-spacing:-.025em; margin:6px 0 8px; text-wrap:balance}
+.vsub{font-size:16px; line-height:1.45; color:var(--fg2); max-width:60ch}
+.verdict .acts{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:18px}
+.vfig{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-content:start; padding-left:36px;
+  border-left:1px solid var(--line-soft)}
+.vfig > div{display:grid; gap:3px; align-content:start}
+.vfig b{font-size:22px; font-weight:600; letter-spacing:-.02em}
+.vfig small{font-size:13px; font-weight:400; color:var(--dim)}
+.pill.warn{color:var(--warn); border-color:color-mix(in srgb,var(--warn) 45%,transparent); background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.pill.bad{color:var(--bad); border-color:color-mix(in srgb,var(--bad) 45%,transparent); background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.camform{padding:22px}
+.camform fieldset{border:0; display:grid; gap:22px; min-width:0}
+.camform fieldset:disabled{opacity:.55}
+.camform label{margin:0}
+.camform .seg{display:flex; width:100%}
+.camform .seg label{flex:1 1 0}
+.camform .seg span{padding:8px 4px}
+.camgrid2{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+.camform input[type=range]{min-height:32px; padding:0; border:0; background:none; box-shadow:none; accent-color:var(--accent); cursor:pointer}
+.downrow{display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:4px}
+.downrow input{width:140px; text-align:right; font-weight:600; padding:8px 12px; min-height:40px}
+.sliderends{display:flex; justify-content:space-between; font-size:13px; color:var(--dim)}
+.camhero{padding:22px 22px 0; font-size:17px}
+.camhero b{font-size:36px; font-weight:600; letter-spacing:-.03em}
+#camResult > .sub{padding:4px 22px 0}
+.camfacts{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 20px; margin:0; padding:18px 22px}
+.fact{display:grid; gap:2px}
+.fact dt, .fact > span{font-size:13px; color:var(--dim)}
+.fact dd{margin:0; font-size:19px}
+.camnote{padding:0 22px 20px}
+.ogrid{display:grid; grid-template-columns:auto repeat(2,minmax(0,1fr)); gap:8px; padding:16px; align-items:stretch}
+.ogrid > b{font-size:13px; font-weight:600; color:var(--dim); text-align:center; align-self:end}
+.olab{align-self:center; font-size:14px; color:var(--fg2); padding-right:4px; white-space:nowrap}
+.ocell{display:grid; gap:2px; text-align:left; padding:10px 12px; border-radius:12px; background:var(--sunk); border:2px solid transparent;
+  transition:background .15s var(--ease), transform .15s var(--ease)}
+.ocell b{font-size:17px; font-weight:600}
+.ocell span{font-size:13px; line-height:1.3}
+@media (hover:hover){ .ocell:hover:not(:disabled){background:var(--fill)} }
+.ocell:active:not(:disabled){transform:scale(.98)}
+.ocell.on{border-color:var(--accent); background:var(--card)}
+.ocell:focus-visible{outline:2px solid var(--accent-hi); outline-offset:2px}
+.camchartwrap{padding:16px}
+.camchartwrap svg{display:block; width:100%; height:auto; color:var(--good)}
+.camchartwrap rect.pos{fill:color-mix(in srgb,var(--accent) 40%,var(--card))}
+.camchartwrap rect.low{fill:var(--warn)}
+.camchartwrap rect.neg{fill:var(--bad)}
+.camchartwrap rect.hat{fill:url(#camHatch); stroke:var(--good); stroke-width:1; stroke-dasharray:3 2; vector-effect:non-scaling-stroke}
+.camchartwrap line.zero{stroke:var(--fg); stroke-width:1; vector-effect:non-scaling-stroke}
+.camchartwrap line.cut{stroke:var(--warn); stroke-width:1; stroke-dasharray:4 3; vector-effect:non-scaling-stroke}
+.camkey{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--fg2); padding-top:12px}
+.camkey span{display:inline-flex; align-items:center; gap:7px}
+.camkey svg{width:14px; height:14px; color:var(--good)}
+.camkey rect.pos{fill:color-mix(in srgb,var(--accent) 40%,var(--card))}
+.camkey rect.neg{fill:var(--bad)}
+.camkey rect.hat{fill:url(#camHatch); stroke:var(--good); stroke-width:1; stroke-dasharray:3 2}
+.mrow{display:grid; grid-template-columns:minmax(0,1.1fr) repeat(4,minmax(0,1fr)); gap:4px 12px; padding:13px 18px; align-items:baseline;
+  border-bottom:1px solid var(--line-soft); font-size:15px}
+.mrow:last-of-type{border-bottom:0}
+.mrow > span:not(.mm){text-align:right}
+.mhead{font-size:13px; color:var(--dim); background:var(--sunk)}
+.mhead > span:first-child{text-align:left !important}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+#camAllow .name{white-space:normal}
+#camAllow .row{gap:10px 14px}
+#camAllow .switch .lb{font-size:14px}
+.mm{font-weight:600}
+.mrow .end b{font-size:17px}
+.mrow small{font-size:13px; font-weight:400}
+@media (max-width:1179px){ .vfig{padding-left:0; border-left:0; padding-top:18px; border-top:1px solid var(--line-soft)} .verdict{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:640px){
+  .verdict{padding:20px} .vhead{font-size:24px}
+  .vfig{grid-template-columns:repeat(2,minmax(0,1fr))} .vfig > div:first-child{grid-column:1 / -1}
+  .camgrid2{grid-template-columns:minmax(0,1fr)}
+  .mhead{display:none}
+  .mrow{grid-template-columns:minmax(0,1fr) auto; padding:14px 16px}
+  .mrow .mm{grid-column:1} .mrow .end{grid-column:2; grid-row:1}
+  .mrow > span[data-l]:not(.end){grid-column:1 / -1; text-align:left; font-size:13px; color:var(--dim); display:flex; justify-content:space-between}
+  .mrow > span[data-l]:not(.end)::before{content:attr(data-l); color:var(--dim)}
+  .mrow > span.ok, .mrow > span.num{color:inherit}
+  .ogrid{padding:12px; gap:6px} .ocell{padding:9px 10px} .ocell b{font-size:16px}
+  .olab{font-size:13px}
+}
+
 /* ---------- welcome ---------- */
 #welcome{max-width:520px; margin:10vh auto; text-align:center}
 #welcome .mark{width:76px; height:76px; margin:0 auto 22px; border-radius:20px;
@@ -568,10 +654,11 @@ body[data-state="ready"] #welcome{display:none}
     <a href="#/cards" data-tab="cards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Cards</a>
     <a href="#/loans" data-tab="loans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M15 3.5V7h3.5M9 12h6M9 15.5h6"/></svg>Loans</a>
     <a href="#/people" data-tab="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.9-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.6c2.3-.3 4.2 1.2 4.7 4.4"/></svg>People</a>
+    <a href="#/camera" data-tab="camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.2-2h5.6L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.4" r="3.3"/></svg>Camera</a>
   </nav>
   <div class="foot">
     <a href="invest/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-8"/><path d="M15 7h5v5"/></svg>Invest</a>
-    <p class="note">Keys: 1&ndash;5 switch tabs, N starts something new, &#8984;Z or Ctrl+Z undoes.</p>
+    <p class="note">Keys: 1&ndash;6 switch tabs, N starts something new, &#8984;Z or Ctrl+Z undoes.</p>
   </div>
 </aside>
 
@@ -744,6 +831,74 @@ body[data-state="ready"] #welcome{display:none}
     </section>
 </div>
 
+<div class="view" data-view="camera">
+  <section class="full" id="camVerdict" aria-live="polite"></section>
+  <div class="stack">
+    <section>
+      <div class="shead"><h2>The plan</h2><span class="sub" id="camState"></span></div>
+      <form class="card camform" id="camForm" onsubmit="return false"><fieldset id="camFields">
+        <div class="camgrid2">
+          <label><span class="eyebrow">Camera</span><input id="camName" type="text" autocomplete="off"></label>
+          <label><span class="eyebrow">Price</span><input id="camPrice" type="number" inputmode="decimal" min="0" step="1"></label>
+        </div>
+        <div>
+          <div class="downrow"><label for="camDownNum" class="eyebrow" style="margin:0">Down payment <span id="camDownPct"></span></label>
+            <input id="camDownNum" type="number" inputmode="numeric" min="0" step="100"></div>
+          <input id="camDown" type="range" min="0" max="50900" step="100" aria-label="Down payment" style="width:100%">
+          <div class="sliderends"><span>&#8369;0</span><span id="camDownMax"></span></div>
+        </div>
+        <div>
+          <div class="eyebrow" id="camTermL" style="margin-bottom:6px">Installment term</div>
+          <div class="seg" role="radiogroup" aria-labelledby="camTermL">
+            <label><input type="radio" name="camTerm" value="6"><span>6 mo</span></label>
+            <label><input type="radio" name="camTerm" value="9"><span>9 mo</span></label>
+            <label><input type="radio" name="camTerm" value="12"><span>12 mo</span></label>
+            <label><input type="radio" name="camTerm" value="18"><span>18 mo</span></label>
+            <label><input type="radio" name="camTerm" value="24"><span>24 mo</span></label>
+          </div>
+        </div>
+        <div>
+          <div class="eyebrow" id="camFreqL" style="margin-bottom:6px">Repayment frequency</div>
+          <div class="seg" role="radiogroup" aria-labelledby="camFreqL">
+            <label><input type="radio" name="camFreq" value="2weeks"><span>Every 2 weeks</span></label>
+            <label><input type="radio" name="camFreq" value="week"><span>Weekly</span></label>
+          </div>
+        </div>
+        <div class="camgrid2">
+          <label><span class="eyebrow">First payment</span><input id="camStart" type="date"></label>
+          <label><span class="eyebrow">Keep at least</span><input id="camCushion" type="number" inputmode="numeric" min="0" step="100"></label>
+        </div>
+      </fieldset></form>
+    </section>
+    <section>
+      <div class="shead"><h2>What BillEase asks</h2></div>
+      <div class="card" id="camResult"></div>
+    </section>
+    <section>
+      <div class="shead"><h2>Every option</h2><span class="sub" id="camOptsNote"></span></div>
+      <div class="card" id="camOpts"></div>
+    </section>
+  </div>
+  <div class="stack">
+    <section>
+      <div class="shead"><h2>Your money, week by week</h2><span class="sub" id="camChartNote"></span></div>
+      <div class="card" id="camChart"></div>
+    </section>
+    <section>
+      <div class="shead"><h2>Waiting on people</h2></div>
+      <div class="card" id="camWait"></div>
+    </section>
+    <section>
+      <div class="shead"><h2>Your allowance</h2></div>
+      <div class="card" id="camAllow"></div>
+    </section>
+  </div>
+  <section class="full">
+    <div class="shead"><h2>Month by month</h2></div>
+    <div class="card" id="camMonths"></div>
+  </section>
+</div>
+
 </div>
 
 </main>
@@ -753,6 +908,7 @@ body[data-state="ready"] #welcome{display:none}
 
 <script src="data.js"></script>
 <script src="render.js"></script>
+<script src="camera.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

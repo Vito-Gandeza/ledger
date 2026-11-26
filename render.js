@@ -30,6 +30,7 @@ function render(){
 }
 
 function paint(){
+  runAutoAllowance();
   document.body.dataset.state = (S.accounts.length || S.loans.length) ? "ready" : "empty";
   // Reset the flag on the way out too, or a suppressed undo checkpoint would leak into
   // whatever the next paint happens to be and silently swallow that checkpoint instead.
@@ -99,7 +100,7 @@ function paint(){
   bt.hidden = !late.length; bt.textContent = late.length;
   bt.setAttribute("aria-label", `${late.length} overdue`);
 
-  renderAccounts(); renderCards(); renderLoans(); renderPlan(); renderTimeline(); renderWeekly(); renderWish(); renderOwed(); renderCatch(); renderBuys();
+  renderAccounts(); renderCards(); renderLoans(); renderPlan(); renderTimeline(); renderWeekly(); renderWish(); renderOwed(); renderCatch(); renderBuys(); renderCamera();
   const lc = $("#logCount"); if(lc) lc.textContent = S.log.length ? `${S.log.length} entries` : "nothing yet";
   $("#log").innerHTML = S.log.map(l=>`<div class="row"><div class="grow"><div class="name">${esc(l.t)}</div>
       <div class="sub">${new Date(l.when).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div></div>`
@@ -522,6 +523,8 @@ function renderWeekly(){
   const flag = assumePaid() ? ` · <span class="pill due">incl. ${money(owedToMe())} owed to you</span>` : "";
   if(note) note.innerHTML = (!S.allowance
     ? `<span class="dim">No allowance scheduled — income is assumed to be zero</span>`
+    : S.allowance.auto
+      ? `${money(S.allowance.amount)} every ${WEEKDAYS[S.allowance.weekday]} · <span class="ok">added automatically</span>`
     : allowanceClaimed()
       ? `${money(S.allowance.amount)} every ${WEEKDAYS[S.allowance.weekday]} · <span class="ok">this week claimed</span>`
       : `${money(S.allowance.amount)} every ${WEEKDAYS[S.allowance.weekday]} · <span class="warn">this week not claimed yet</span>`) + flag;

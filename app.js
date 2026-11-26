@@ -630,7 +630,9 @@ document.body.addEventListener("click", e=>{
     if(isAllowanceAcc) f.push(
       {name:"aday",label:"Allowance day",type:"select",value:S.allowance?.weekday ?? "",
         options:[{v:"",t:"— not scheduled —"},...WEEKDAYS.map((w,i)=>({v:i,t:"Every "+w}))]},
-      {name:"aamt",label:"Allowance amount",type:"number",value:S.allowance?.amount ?? ""});
+      {name:"aamt",label:"Allowance amount",type:"number",value:S.allowance?.amount ?? ""},
+      {name:"aauto",label:"When it arrives",type:"select",value:S.allowance?.auto?"1":"0",
+        options:[{v:"0",t:"I confirm it each week"},{v:"1",t:"Add it for me automatically"}]});
     f.del = kids.length
       ? `Delete ${a.name} and its ${kids.length} section${kids.length>1?"s":""}? This cannot be undone.`
       : `Delete ${a.name}? Its ${money(a.bal)} balance goes with it and this cannot be undone.`;
@@ -644,17 +646,7 @@ document.body.addEventListener("click", e=>{
       a.name=d.name; a.bal=r2(d.bal); if("loanId" in d) a.loanId=d.loanId;
       a.brand=d.bd_brand||""; a.logo=d.bd_logo||"";
       if(isAllowanceAcc){
-        // A brand-new schedule set mid-week must not immediately offer the occurrence that
-        // already passed — that money is either already in the balance or was never coming.
-        // Setting one up ON the day is left unclaimed, since it may still be owed.
-        let seed = S.allowance?.lastAdded || "";
-        if(!S.allowance && d.aday !== ""){
-          const prev = allowanceDateFor(Number(d.aday));
-          if(prev !== today()) seed = prev;
-        }
-        const next = normAllowance({weekday:d.aday, amount:d.aamt, lastAdded:seed});
-        if(next){ S.allowance = next; logIt(`Allowance set: ${money(next.amount)} every ${WEEKDAYS[next.weekday]}`); }
-        else if(S.allowance){ S.allowance = null; logIt("Allowance schedule cleared"); }
+        applyAllowance({weekday:d.aday, amount:d.aamt, auto:d.aauto === "1"});
       }
       render(); });
   }
@@ -736,7 +728,7 @@ $("#resetBtn").onclick = ()=>{ if(confirm("Erase everything stored in this brows
 
 // ---------- tabs ----------
 // Five destinations, deep-linked as #/cards so Back walks through the tabs you visited.
-const TABS = {today:"Today", wallets:"Wallets", cards:"Cards", loans:"Loans", people:"People"};
+const TABS = {today:"Today", wallets:"Wallets", cards:"Cards", loans:"Loans", people:"People", camera:"Camera"};
 function setTab(t){
   if(!TABS[t]) t = "today";
   const moved = document.body.dataset.tab !== t;
@@ -778,7 +770,7 @@ newMenu.addEventListener("keydown", e=>{
 });
 document.addEventListener("click", e=>{ if(!newMenu.hidden && !e.target.closest(".newwrap")) toggleNew(false); });
 
-// ---------- keys: 1-5 switch tabs, N opens New, Cmd/Ctrl+Z undoes ----------
+// ---------- keys: 1-6 switch tabs, N opens New, Cmd/Ctrl+Z undoes ----------
 addEventListener("keydown", e=>{
   if(e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
   if((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z"){
@@ -796,6 +788,9 @@ addEventListener("scroll", ()=> document.body.classList.toggle("scrolled", scrol
 document.body.addEventListener("keydown", e=>{
   if((e.key==="Enter" || e.key===" ") && e.target.dataset?.day){ e.preventDefault(); e.target.click(); }
 });
+
+// Left open overnight, or returned to after a few days: catch the allowance up when it is looked at again.
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState === "visible" && autoDay !== today()) render(); });
 
 if("serviceWorker" in navigator) addEventListener("load", ()=> navigator.serviceWorker.register("sw.js").catch(()=>{}));
 
@@ -1285,6 +1280,49 @@ function demo(){
   ok(qrPayee(emv)==="VITO GANDEZA", "the payee name is read from tag 59");
   ok(qrPayee("https://example.com/pay")==="", "anything that is not an EMV code has no payee");
   ok(qrPayee("")==="", "an empty code has no payee");
+
+  // --- BillEase's flexible plan: quotes read off checkout.billease.ph for a PHP 50,899 order ---
+  [[0,6,"week",2385],[9800,6,"week",1926],[0,9,"week",1679],[9800,12,"week",1073],[29900,18,"week",406],[9800,24,"week",658],
+   [50700,24,"week",4],[0,6,"2weeks",4790],[19900,9,"2weeks",2054],[39900,12,"2weeks",577],[9800,18,"2weeks",1592],[29900,24,"2weeks",674]]
+    .forEach(([dn,m,f,want]) => ok(bePay(50899-dn,m,f)===want, `BillEase quote: ${dn} down, ${m} months, ${f}`, bePay(50899-dn,m,f)));
+  ok(bePay(0,12,"week")===0, "nothing financed means nothing to pay");
+
+  // --- the allowance that never misses ---
+  {
+    const wd = new Date().getDay();
+    S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], camera:null, accounts:[
+      {id:"m",parent:null,name:"Main",kind:"gotyme",bal:0,loanId:""},
+      {id:"i",parent:"m",name:"Myself",kind:"gotyme",bal:100,loanId:"income"}],
+      allowance:{weekday:wd, amount:2000, lastAdded:addDays(today(),-14), auto:true}};
+    autoDay = ""; runAutoAllowance();
+    ok(acc("i").bal===4100 && S.allowance.lastAdded===today(), "two missed allowances are added automatically", acc("i").bal);
+    runAutoAllowance(); autoDay = ""; runAutoAllowance();
+    ok(acc("i").bal===4100, "an allowance is only ever added once");
+    S.allowance = {weekday:wd, amount:2000, lastAdded:addDays(today(),-14), auto:false};
+    applyAllowance({weekday:wd, amount:2000, auto:true}); autoDay = ""; runAutoAllowance();
+    ok(acc("i").bal===4100 && S.allowance.auto, "turning auto on starts with the next allowance, adding nothing now");
+    S.allowance.lastAdded = addDays(today(),-70); autoDay = ""; runAutoAllowance();
+    ok(acc("i").bal===4100 + 8*2000, "a long absence catches up at most 8 weeks", acc("i").bal);
+    S.allowance = {weekday:wd, amount:2000, lastAdded:addDays(today(),-7), auto:false}; autoDay = ""; runAutoAllowance();
+    ok(acc("i").bal===4100 + 8*2000, "without auto nothing is added");
+  }
+  {
+    const wd = new Date().getDay(), old = migrate({accounts:[{id:"m",parent:null,name:"Main",kind:"gotyme",bal:0,loanId:""},{id:"i",parent:"m",name:"Myself",kind:"gotyme",bal:50,loanId:"income"}],
+      loans:[], allowance:{weekday:wd, amount:2000, lastAdded:addDays(today(),-21)}});
+    ok(old.allowance.auto===true && old.allowance.lastAdded===today(), "an allowance saved before auto existed becomes automatic from the next one", old.allowance);
+    ok(migrate(old).allowance.auto===true && migrate({accounts:[],loans:[],allowance:{...old.allowance,auto:false}}).allowance.auto===false, "an explicit choice survives a reload");
+  }
+  // --- the camera plan walks the days: a dip between two paydays is found ---
+  {
+    S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], camera:null, accounts:[
+      {id:"m",parent:null,name:"Main",kind:"gotyme",bal:1000,loanId:""}], allowance:null};
+    const B = camBase("");
+    ok(camSim(B, 0, 300, [1,3]).min === 400, "two payments of 300 from 1000 leave 400");
+    ok(camSim(B, 1200, 0, []).min === -200 && camSim(B, 1200, 0, []).minDay === -1, "a down payment bigger than the cash is short today");
+    S.allowance = {weekday:new Date().getDay(), amount:500, lastAdded:addDays(today(),-7), auto:false};
+    const B2 = camBase(""), s = camSim(B2, 0, 1100, [0], true);
+    ok(s.min === -100 && s.minDay === 0 && s.end[0] === 400, "a payment is taken before the allowance lands the same day, so the low is the honest one", [s.min, s.end[0]]);
+  }
 
   ok(r2(0.1+0.2)===0.3, "rounding");
   S = save0; undoStack = []; suppressHistory = false;

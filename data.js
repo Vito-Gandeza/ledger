@@ -297,7 +297,17 @@ function migrate(s){
     }
   }
   s.assumePaid = !!s.assumePaid;
+  // Saved before automatic allowances existed: an allowance that never misses should not need
+  // confirming, so it becomes automatic once. This week's is assumed to be in the balance already
+  // (that is what confirming it meant), so nothing is added twice.
+  const hadAuto = !!s.allowance && typeof s.allowance === "object" && "auto" in s.allowance;
   s.allowance = normAllowance(s.allowance);
+  if(s.allowance && !hadAuto){
+    s.allowance.auto = true;
+    const latest = allowanceDateFor(s.allowance.weekday);
+    if((s.allowance.lastAdded || "") < latest) s.allowance.lastAdded = latest;
+  }
+  s.camera = s.camera && typeof s.camera === "object" && !Array.isArray(s.camera) ? {...s.camera} : null;
   s.v = DATA_V;
   return s;
 }
@@ -311,7 +321,39 @@ function normAllowance(a){
   const weekday = Number(a.weekday), amount = r2(a.amount);
   if(!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return null;
   if(!Number.isFinite(amount) || amount <= 0) return null;
-  return {weekday, amount, lastAdded: typeof a.lastAdded === "string" ? a.lastAdded : ""};
+  return {weekday, amount, lastAdded: typeof a.lastAdded === "string" ? a.lastAdded : "", auto: !!a.auto};
+}
+// One place that changes the allowance, for the wallet dialog and the Camera tab alike.
+// A new schedule set mid-week must not immediately offer the occurrence that already passed:
+// that money is either in the balance already or was never coming. Turning auto on, or moving
+// the day, works the same way: it starts with the NEXT allowance, so nothing is added twice.
+function applyAllowance(x){
+  const was = S.allowance;
+  const next = normAllowance({weekday:x.weekday, amount:x.amount, auto:x.auto, lastAdded:was?.lastAdded || ""});
+  if(!next){ if(was){ S.allowance = null; logIt("Allowance schedule cleared"); } return; }
+  const prev = allowanceDateFor(next.weekday);
+  if(!was){ if(prev !== today() || next.auto) next.lastAdded = prev; }
+  else if(next.auto && (!was.auto || was.weekday !== next.weekday)) next.lastAdded = prev;
+  S.allowance = next;
+  logIt(`Allowance set: ${money(next.amount)} every ${WEEKDAYS[next.weekday]}${next.auto ? ", added automatically" : ""}`);
+}
+// When the allowance never misses, nobody should have to confirm it. Each date that has passed
+// since the last one is added to the allowance wallet, once. Runs once per day and again
+// whenever a synced copy replaces this one, and at most 8 missed weeks are caught up at a time.
+let autoDay = "";
+function runAutoAllowance(){
+  if(autoDay === today()) return;
+  autoDay = today();
+  const a = S.allowance, acc = incomeAcc();
+  if(!a || !a.auto || !acc) return;
+  const last = lastAllowanceDate();
+  if(!a.lastAdded){ a.lastAdded = last; return; }
+  const dates = [];
+  for(let day = last; day > a.lastAdded && dates.length < 8; day = addDays(day, -7)) dates.push(day);
+  if(!dates.length) return;
+  const sum = r2(a.amount * dates.length);
+  acc.bal = r2(acc.bal + sum); a.lastAdded = last;
+  logIt(`Allowance added automatically: ${money(sum)}${dates.length > 1 ? ` for ${dates.length} weeks` : ""} to ${acc.name}`);
 }
 // The most recent scheduled allowance date on or before today — "this week's" allowance.
 // Returns today itself when today is the scheduled weekday.
@@ -398,7 +440,7 @@ async function bootSync(){
     const row = await pullCloud(code);
     if(row && row.updated_at !== localStorage.getItem("syncStamp")){
       S = migrate(row.data); localStorage.setItem("syncStamp", row.updated_at);
-      logIt("Synced newer data from another device"); adopted = true;
+      logIt("Synced newer data from another device"); adopted = true; autoDay = "";
     } else if(!row){
       await pushCloud(); // brand-new code with nothing on it yet
     }
@@ -436,7 +478,7 @@ async function setupSync(){
       const row = await pullCloud(code);
       localStorage.setItem("syncCode", code); syncReady = true;
       if(row){ localStorage.setItem("syncStamp", row.updated_at);
-        S = migrate(row.data); logIt("Pulled data from sync"); renderNextFrame(); }
+        S = migrate(row.data); logIt("Pulled data from sync"); autoDay = ""; renderNextFrame(); }
       else await pushCloud(); // brand-new code with nothing on it yet: seed it with what's here
       renderSyncBtn();
     } catch(e){ alert("Could not reach sync: "+e.message); }

@@ -3,8 +3,8 @@
 // exact staleness (cache-first on index.html) was why earlier fixes didn't visibly land.
 // The three scripts are part of the app and follow the same rule; only the icon and
 // manifest are cache-first, since they rarely change.
-const CACHE = "ledger-v6";
-const SHELL = ["./", "./index.html", "./data.js", "./render.js", "./app.js",
+const CACHE = "ledger-v7";
+const SHELL = ["./", "./index.html", "./data.js", "./render.js", "./camera.js", "./app.js",
                "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", e => {

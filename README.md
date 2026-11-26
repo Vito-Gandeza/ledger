@@ -6,13 +6,28 @@ sync additionally mirrors it to a row in Supabase keyed by a code only you hold.
 
 ## What it does
 
-- **Five tabs.** Today (the headline, what is due next, funding and the weekly outlook),
-  Wallets, Cards, Loans and People. A sidebar on a wide screen, a tab bar on a phone; each tab
+- **Six tabs.** Today (the headline, what is due next, funding and the weekly outlook),
+  Wallets, Cards, Loans, People and Camera. A sidebar on a wide screen, a tab bar on a phone; each tab
   has its own link (`#/cards`), so Back walks through them, and the app reopens on the last
   one. A red count on Today means payments are overdue.
 - **+ New** starts anything from any tab: a card purchase, another purchase, a debt, a loan,
-  a card, a wallet section or a wish. Keys on a computer: 1–5 switch tabs, N opens New,
+  a card, a wallet section or a wish. Keys on a computer: 1–6 switch tabs, N opens New,
   Cmd/Ctrl+Z undoes.
+- **Camera: can I buy it on BillEase without going below zero?** Set the price, down payment,
+  term (6, 9, 12, 18 or 24 months) and weekly or fortnightly repayment, exactly as BillEase's
+  checkout offers them. The tab quotes BillEase's payment to the peso (an amortised loan at
+  0.96% a week, checked against 60 quotes from its checkout), then walks every day from today:
+  your wallets, the allowance, every payment already scheduled, and the camera. It says whether
+  you stay above a cushion you choose, shows where the lowest point falls, rates all ten
+  term-and-frequency options at once, and "Find the best plan" picks the cheapest one that
+  never dips below the cushion. Money people still owe you is drawn hatched on the weekly chart
+  and is never counted unless you say when it will arrive. "Add to my loans" turns the plan into
+  a real loan, so Today, Loans and the weekly outlook include it.
+- **An allowance that never misses.** Turn on "Add it for me automatically" (in the Camera tab,
+  or by editing the allowance wallet) and each allowance date is added to that wallet by itself,
+  once, with no confirming. It starts with the next allowance, so nothing is added twice, and
+  catches up at most 8 missed weeks if the app was closed.
+  An allowance saved before this existed becomes automatic once; switch it off in the same place.
 - **Demo without risk.** `?demo` (or "Look at a demo" on the welcome screen) opens a sample
   ledger that never reads or writes this browser's data or the cloud.
 
