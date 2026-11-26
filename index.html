@@ -567,6 +567,11 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .fact dt, .fact > span{font-size:13px; color:var(--dim)}
 .fact dd{margin:0; font-size:19px}
 .camnote{padding:0 22px 20px}
+.camform .camext{margin:14px 0 0; align-items:flex-start}
+.camform .camext .sl{margin-top:1px}
+.camread{padding:18px 22px 16px; display:grid; gap:8px; border-bottom:1px solid var(--line-soft); font-size:15px; line-height:1.5; color:var(--fg2); max-width:90ch}
+.camread b{color:var(--fg)}
+.mm small{display:block; font-size:13px; font-weight:400}
 .ogrid{display:grid; grid-template-columns:auto repeat(2,minmax(0,1fr)); gap:8px; padding:16px; align-items:stretch}
 .ogrid > b{font-size:13px; font-weight:600; color:var(--dim); text-align:center; align-self:end}
 .olab{align-self:center; font-size:14px; color:var(--fg2); padding-right:4px; white-space:nowrap}
@@ -846,6 +851,7 @@ body[data-state="ready"] #welcome{display:none}
             <input id="camDownNum" type="number" inputmode="numeric" min="0" step="100"></div>
           <input id="camDown" type="range" min="0" max="50900" step="100" aria-label="Down payment" style="width:100%">
           <div class="sliderends"><span>&#8369;0</span><span id="camDownMax"></span></div>
+          <label class="switch camext"><input type="checkbox" id="camDownExt"><span class="sl" aria-hidden="true"></span><span class="lb"><b>The down payment comes from elsewhere</b>, not from the money in my wallets here</span></label>
         </div>
         <div>
           <div class="eyebrow" id="camTermL" style="margin-bottom:6px">Installment term</div>

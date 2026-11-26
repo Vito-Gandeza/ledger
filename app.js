@@ -1319,6 +1319,13 @@ function demo(){
     const B = camBase("");
     ok(camSim(B, 0, 300, [1,3]).min === 400, "two payments of 300 from 1000 leave 400");
     ok(camSim(B, 1200, 0, []).min === -200 && camSim(B, 1200, 0, []).minDay === -1, "a down payment bigger than the cash is short today");
+    S.camera = {down:5000, price:50999};
+    ok(camOf().simDown === 5000, "the down payment comes out of the wallets by default");
+    S.camera = {down:5000, price:50999, downExt:true};
+    ok(camOf().simDown === 0 && camOf().down === 5000, "ticked as coming from elsewhere, it never touches the wallets");
+    const bx = camBest({...camOf(), cushion:0}, camBase(""));
+    ok(bx.down === 5000, "the best plan keeps an outside down payment as chosen", bx.down);
+    S.camera = null;
     S.allowance = {weekday:new Date().getDay(), amount:500, lastAdded:addDays(today(),-7), auto:false};
     const B2 = camBase(""), s = camSim(B2, 0, 1100, [0], true);
     ok(s.min === -100 && s.minDay === 0 && s.end[0] === 400, "a payment is taken before the allowance lands the same day, so the low is the honest one", [s.min, s.end[0]]);
