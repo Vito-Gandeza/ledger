@@ -1326,6 +1326,7 @@ function demo(){
     const bx = camBest({...camOf(), cushion:0}, camBase(""));
     ok(bx.down === 5000, "the best plan keeps an outside down payment as chosen", bx.down);
     S.camera = null;
+    ok(camSim(B, 0, 800, [0,2]).min === -600 && camSim(B, 0, 800, [0,2], false, 1, 500).min === -100, "money people are expected to pay back is counted from the day it arrives");
     S.allowance = {weekday:new Date().getDay(), amount:500, lastAdded:addDays(today(),-7), auto:false};
     const B2 = camBase(""), s = camSim(B2, 0, 1100, [0], true);
     ok(s.min === -100 && s.minDay === 0 && s.end[0] === 400, "a payment is taken before the allowance lands the same day, so the low is the honest one", [s.min, s.end[0]]);

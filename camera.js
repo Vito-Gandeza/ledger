@@ -79,10 +79,11 @@ function camBase(camLoanId){
 }
 const camOffsets = (dates) => dates.map(d => Math.max(0, daysTo(d))).filter(d => d < CAM_H);
 // Dues are taken before the allowance lands on the same day, so the low point is the honest one.
-function camSim(B, down, pay, offs, full){
+function camSim(B, down, pay, offs, full, arrAt = -1, arrAmt = 0){
   let bal = B.liq0 - down, min = bal, minDay = -1, p = 0;
   const end = full ? [] : null, low = full ? [] : null;
   for(let i = 0; i < CAM_H; i++){
+    if(i === arrAt) bal += arrAmt;
     bal -= B.oth[i] + B.cam[i];
     while(p < offs.length && offs[p] === i){ bal -= pay; p++; }
     if(bal < min){ min = bal; minDay = i; }
@@ -105,7 +106,7 @@ function camBest(c, B){
     for(let down = c.ext ? c.down : 0; down <= cap; down += 100){
       const pay = bePay(c.price - down, months, freq), n = pay > 0 ? months * per : 0;
       const offs = camOffsets(Array.from({length:n}, (_, i) => addDays(start, i * step)));
-      const s = camSim(B, c.ext ? 0 : down, pay, offs), cost = down + pay * n, ok = s.min >= c.cushion;
+      const s = camSim(B, c.ext ? 0 : down, pay, offs, false, c.expect > 0 ? 7 * c.expect : -1, c.expect > 0 ? owedToMeRaw() : 0), cost = down + pay * n, ok = s.min >= c.cushion;
       const cand = {down, months, freq, pay, n, cost, min:s.min, ok};
       if(ok && (!safe || cost < safe.cost || (cost === safe.cost && s.min > safe.min))) safe = cand;
       if(!near || s.min > near.min) near = cand;
@@ -131,8 +132,8 @@ function renderCamera(){
   const c = camOf(), done = c.committed, L = done ? loan(c.loanId) : null;
   const B = camBase(done ? c.loanId : ""), P = camPlan(c);
   const offs = done ? [] : camOffsets(P.dates);
-  const R = camSim(B, c.simDown, P.pay, offs, true);
   const W = owedToMeRaw(), e = c.expect;
+  const R = camSim(B, c.simDown, P.pay, offs, true, e > 0 ? 7 * e : -1, e > 0 ? W : 0);
   const ok = R.min >= c.cushion;
   const A = S.allowance;
 
@@ -180,7 +181,7 @@ function renderCamera(){
   }
   $("#camVerdict").innerHTML = `<div class="verdict">
     <div class="vmain">
-      <div class="eyebrow">${esc(c.name)} on BillEase ${W > 0 && !done ? `· ${money(W)} owed to you, not counted` : ""}</div>
+      <div class="eyebrow">${esc(c.name)} on BillEase ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
       <h2 class="vhead">${head}</h2>
       <p class="sub vsub">${sub}${camMsg ? ` <b>${camMsg}</b>` : ""}</p>
       <div class="acts">
@@ -228,7 +229,7 @@ function renderCamera(){
     for(const freq of ["week", "2weeks"]){
       const pay = bePay(c.price - c.down, months, freq), n = pay > 0 ? months * BE.perMonth[freq] : 0;
       const start = c.start || addDays(today(), BE.days[freq]);
-      const s = camSim(B, c.simDown, pay, camOffsets(Array.from({length:n}, (_, i) => addDays(start, i * BE.days[freq]))));
+      const s = camSim(B, c.simDown, pay, camOffsets(Array.from({length:n}, (_, i) => addDays(start, i * BE.days[freq]))), false, e > 0 ? 7 * e : -1, e > 0 ? W : 0);
       const good = s.min >= c.cushion, on = !done && months === c.months && freq === c.freq;
       opts += `<button type="button" class="ocell ${on ? "on" : ""}" data-cam-pick="${months}|${freq}" aria-pressed="${on}" ${done ? "disabled" : ""}>
         <b class="num">${camPhp(pay)}</b><span class="${good ? "ok" : "bad"}">${good ? "Safe · low " + camPhp(s.min) : s.min < 0 ? "Short " + camPhp(-s.min) : "Under cushion · low " + camPhp(s.min)}</span>
@@ -243,13 +244,12 @@ function renderCamera(){
   const lastOff = done ? (unpaid(L).length ? daysTo(unpaid(L)[unpaid(L).length - 1].due) : 0) : (offs.length ? offs[offs.length - 1] : 0);
   // Weeks start on the allowance day (Monday, say) and end the day before the next one; the first
   // is whatever is left of this week. Without an allowance they are plain 7-day blocks from today.
-  const arr = i => e > 0 && i >= 7 * e ? W : 0;
   const first = A ? (A.weekday - new Date(today() + "T00:00:00").getDay() + 7) % 7 : 0;
   const blocks = [];
   for(let a = 0, b = first > 0 ? first - 1 : 6; a < CAM_H; a = b + 1, b = a + 6) blocks.push({i0:a, i1:Math.min(b, CAM_H - 1)});
   const lastBlock = Math.max(0, blocks.findIndex(b => b.i1 >= lastOff));
   const weeks = Math.min(blocks.length, Math.max(12, lastBlock + 4));
-  const pts = blocks.slice(0, weeks).map((b, w) => ({w, bal:r2(R.end[b.i1] + arr(b.i1)), wait: e > 0 && b.i1 >= 7 * e ? 0 : W}));
+  const pts = blocks.slice(0, weeks).map((b, w) => ({w, bal:r2(R.end[b.i1]), wait: e > 0 && b.i1 >= 7 * e ? 0 : W}));
   const hi = Math.max(1, ...pts.map(p => p.bal + p.wait)), lo = Math.min(0, ...pts.map(p => p.bal));
   const VW = 720, VH = 190, pad = 8, span = hi - lo, y = v => pad + (VH - 2 * pad) * (hi - v) / span, y0 = y(0);
   const bw = VW / pts.length;
@@ -301,7 +301,7 @@ function renderCamera(){
   const dShort = d => new Date(d + "T00:00:00").toLocaleDateString("en-PH", {weekday:"short", day:"numeric"});
   const wk = blocks.slice(0, Math.min(blocks.length, lastBlock + 2)).map((bk, w) => {
     const lines = [], raw = r2(B.liq0 + arrearsTotal());
-    let bal = bk.i0 === 0 ? raw : R.end[bk.i0 - 1] + arr(bk.i0 - 1);
+    let bal = bk.i0 === 0 ? raw : R.end[bk.i0 - 1];
     const open = bal;
     const line = (day, text, amt, kind) => { bal = r2(bal + amt); lines.push({day, text, amt, kind, left:bal}); };
     if(bk.i0 === 0){
@@ -316,7 +316,7 @@ function renderCamera(){
       for(const x of items) line(d, x.n, -x.a, x.cam ? "cam" : "out");
       if(B.inn[i]) line(d, "Allowance", B.inn[i], "in");
     }
-    return {w, open, end:R.end[bk.i1] + arr(bk.i1), lines, label:wLabel(bk, w)};
+    return {w, open, end:R.end[bk.i1], lines, label:wLabel(bk, w)};
   });
   const wrow = r => `<details class="wkw ${r.w === 0 ? "now" : ""}" id="camwk-${r.w}"><summary>
       <span class="chev">&rsaquo;</span>
@@ -341,7 +341,7 @@ function renderCamera(){
     const paidAmt = r2(items.filter(i => i.paid).reduce((s2, i) => s2 + i.amount, 0)), toPay = r2(rest.reduce((s2, i) => s2 + i.amount, 0));
     const stat = wk.filter(r => r.w <= lastBlock).map(r => {
       const bk = blocks[r.w]; let m = Infinity;
-      for(let i = bk.i0; i <= bk.i1; i++) m = Math.min(m, R.low[i] + arr(i));
+      for(let i = bk.i0; i <= bk.i1; i++) m = Math.min(m, R.low[i]);
       return {w:r.w, m, st: m < 0 ? "bad" : m < c.cushion ? "warn" : "ok", label:r.label};
     });
     const bad = stat.filter(x => x.st !== "ok");
@@ -371,7 +371,7 @@ function renderCamera(){
     if(!months.has(ym)) months.set(ym, {ym, inn:0, oth:0, cam:0, end:0, low:Infinity, last:0});
     const m = months.get(ym);
     m.inn += B.inn[i]; m.oth += B.oth[i]; m.cam += B.cam[i] + (offs.includes(i) ? P.pay : 0);
-    m.end = R.end[i] + ((e > 0 && i >= 7 * e) ? W : 0); m.low = Math.min(m.low, R.low[i] + ((e > 0 && i >= 7 * e) ? W : 0)); m.last = i;
+    m.end = R.end[i]; m.low = Math.min(m.low, R.low[i]); m.last = i;
     if(e > 0 && i === 7 * e) m.back = W;
   }
   if(c.simDown && P.n) months.get(t0.slice(0, 7)).cam += c.down;
