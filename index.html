@@ -574,6 +574,18 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .mm small{display:block; font-size:13px; font-weight:400; color:var(--dim)}
 .mm small.ok{color:var(--good)}
 .mm small.who{margin-top:2px; line-height:1.35}
+.dashtop{padding:22px 22px 4px; display:grid; gap:10px}
+.dashtop .bar{margin-top:2px; height:8px}
+.strip{padding:6px 22px 22px; display:grid; gap:12px}
+.squares{display:flex; flex-wrap:wrap; gap:4px}
+.sq{width:18px; height:18px; border-radius:5px; padding:0; border:0; cursor:pointer; transition:transform .12s var(--ease)}
+.sq:active{transform:scale(.88)}
+.sq.ok, .sqk.ok{background:color-mix(in srgb, var(--good) 45%, var(--card)); fill:color-mix(in srgb, var(--good) 45%, var(--card))}
+.sq.warn, .sqk.warn{background:var(--warn); fill:var(--warn)}
+.sq.bad, .sqk.bad{background:var(--bad); fill:var(--bad)}
+.sq.now{outline:2px solid var(--fg); outline-offset:2px}
+.sq:focus-visible{outline:2px solid var(--accent-hi); outline-offset:2px}
+@media (hover:hover){ .sq:hover{transform:scale(1.15)} }
 #camWeeks .wkw > summary{padding:14px 18px}
 #camWeeks .wkb{padding:2px 18px 14px 18px}
 #camWeeks .wkw .bal{font-size:20px; font-weight:600}
@@ -855,7 +867,11 @@ body[data-state="ready"] #welcome{display:none}
 <div class="view" data-view="camera">
   <section class="full" id="camVerdict" aria-live="polite"></section>
   <div class="stack">
-    <section>
+    <section id="camSecDash" hidden>
+      <div class="shead"><h2>Your plan</h2><span class="sub" id="camDashSub"></span></div>
+      <div class="card" id="camDash"></div>
+    </section>
+    <section id="camSecPlan">
       <div class="shead"><h2>The plan</h2><span class="sub" id="camState"></span></div>
       <form class="card camform" id="camForm" onsubmit="return false"><fieldset id="camFields">
         <div class="camgrid2">
@@ -892,11 +908,11 @@ body[data-state="ready"] #welcome{display:none}
         </div>
       </fieldset></form>
     </section>
-    <section>
+    <section id="camSecResult">
       <div class="shead"><h2>What BillEase asks</h2></div>
       <div class="card" id="camResult"></div>
     </section>
-    <section>
+    <section id="camSecOpts">
       <div class="shead"><h2>Every option</h2><span class="sub" id="camOptsNote"></span></div>
       <div class="card" id="camOpts"></div>
     </section>
