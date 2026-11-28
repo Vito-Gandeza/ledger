@@ -163,14 +163,14 @@ function renderCamera(){
     pill = ["warn", "No income set"];
   } else if(ok){
     head = `You stay above ${camPhp(c.cushion)} the whole way.`;
-    sub = `Lowest point ${camPhp(R.min)} on ${nice(camWhen(R.minDay))}, ${c.ext ? `with the ${camPhp(c.down)} down payment coming from elsewhere, then` : `after ${camPhp(c.down)} down and`} ${camPhp(P.pay)} ${BE.label[c.freq]} for ${P.n} payments.`;
+    sub = `The least you'd have at any point is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}, ${c.ext ? `with the ${camPhp(c.down)} down payment coming from elsewhere, then` : `after ${camPhp(c.down)} down and`} ${camPhp(P.pay)} ${BE.label[c.freq]} for ${P.n} payments.`;
     pill = ["on", "Safe"];
   } else {
     const first = R.low.findIndex(v => v < c.cushion);
     head = R.min < 0 ? `You'd run short around ${nice(camWhen(R.minDay))}.` : `You'd dip under your ${camPhp(c.cushion)} cushion.`;
     sub = R.minDay < 0
       ? `The ${camPhp(c.down)} down payment alone is more than the ${camPhp(B.liq0)} you hold today.`
-      : `Lowest point ${camPhp(R.min)} on ${nice(camWhen(R.minDay))}; first below your cushion on ${nice(camWhen(first))}.`;
+      : `The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}; you first go under your cushion on ${nice(camWhen(first))}.`;
     pill = [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
   }
   $("#camVerdict").innerHTML = `<div class="verdict">
@@ -188,7 +188,7 @@ function renderCamera(){
     <div class="vfig">
       <div><span class="eyebrow">In your wallets today</span><b class="num">${camPhp(B.liq0)}</b></div>
       <div><span class="eyebrow">${done ? "Payment" : "Paying BillEase"}</span><b class="num">${P.pay ? camPhp(P.pay) : "—"}<small> ${P.pay ? BE.label[c.freq] : ""}</small></b></div>
-      <div><span class="eyebrow">Lowest point</span><b class="num ${R.min < 0 ? "bad" : ""}">${camPhp(R.min)}</b><span class="sub">${nice(camWhen(R.minDay))}</span></div>
+      <div><span class="eyebrow">Least you'd have</span><b class="num ${R.min < 0 ? "bad" : ""}">${camPhp(R.min)}</b><span class="sub">on ${nice(camWhen(R.minDay))}</span></div>
     </div>
   </div>`;
 
@@ -235,12 +235,15 @@ function renderCamera(){
 
   // -- week by week: solid = money you would have, hatched = still owed to you
   const lastOff = done ? (unpaid(L).length ? daysTo(unpaid(L)[unpaid(L).length - 1].due) : 0) : (offs.length ? offs[offs.length - 1] : 0);
-  const weeks = Math.min(Math.floor(CAM_H / 7), Math.max(12, Math.ceil(lastOff / 7) + 3));
-  const pts = [];
-  for(let w = 0; w < weeks; w++){
-    const idx = w * 7 + 6, arrived = e > 0 && w >= e;
-    pts.push({w, bal:r2(R.end[idx] + (arrived ? W : 0)), wait: arrived ? 0 : W});
-  }
+  // Weeks start on the allowance day (Monday, say) and end the day before the next one; the first
+  // is whatever is left of this week. Without an allowance they are plain 7-day blocks from today.
+  const arr = i => e > 0 && i >= 7 * e ? W : 0;
+  const first = A ? (A.weekday - new Date(today() + "T00:00:00").getDay() + 7) % 7 : 0;
+  const blocks = [];
+  for(let a = 0, b = first > 0 ? first - 1 : 6; a < CAM_H; a = b + 1, b = a + 6) blocks.push({i0:a, i1:Math.min(b, CAM_H - 1)});
+  const lastBlock = Math.max(0, blocks.findIndex(b => b.i1 >= lastOff));
+  const weeks = Math.min(blocks.length, Math.max(12, lastBlock + 4));
+  const pts = blocks.slice(0, weeks).map((b, w) => ({w, bal:r2(R.end[b.i1] + arr(b.i1)), wait: e > 0 && b.i1 >= 7 * e ? 0 : W}));
   const hi = Math.max(1, ...pts.map(p => p.bal + p.wait)), lo = Math.min(0, ...pts.map(p => p.bal));
   const VW = 720, VH = 190, pad = 8, span = hi - lo, y = v => pad + (VH - 2 * pad) * (hi - v) / span, y0 = y(0);
   const bw = VW / pts.length;
@@ -254,7 +257,7 @@ function renderCamera(){
   $("#camChart").innerHTML = `<div class="camchartwrap"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Money at the end of each of the next ${weeks} weeks">
       <defs><pattern id="camHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="2.4"/></pattern></defs>
       ${bars}${cut}<line class="zero" x1="0" x2="${VW}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}"/></svg>
-    <div class="wkaxis"><span>${nice(today())}</span><span class="${R.min < 0 ? "bad" : ""}">lowest ${camPhp(R.min)} · ${nice(camWhen(R.minDay))}</span><span>${nice(addDays(today(), weeks * 7 - 1))}</span></div>
+    <div class="wkaxis"><span>${nice(today())}</span><span class="${R.min < 0 ? "bad" : ""}">least you'd have: ${camPhp(R.min)}, ${nice(camWhen(R.minDay))}</span><span>${nice(addDays(today(), blocks[weeks - 1].i1))}</span></div>
     <div class="camkey"><span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="pos" width="14" height="14" rx="3"/></svg>Money you'd have, end of each week</span>
       ${W > 0 ? `<span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hat" x="1" y="1" width="12" height="12" rx="3"/></svg>Still owed to you, ${e ? `expected in ${e} week${e > 1 ? "s" : ""}` : "not counted"}</span>` : ""}
       <span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="neg" width="14" height="14" rx="3"/></svg>Below zero</span></div></div>`;
@@ -283,32 +286,47 @@ function renderCamera(){
     : `<div class="row"><div class="grow"><div class="name">No allowance set</div><div class="sub">Set one so the weeks ahead count your income.</div></div>
       <button class="btn primary mini" data-cam-allow>Set it up</button></div>`;
 
-  // -- week by week: what is left at the end of each 7-day block, the same blocks as the chart
-  const lastWeek = Math.min(Math.floor(CAM_H / 7) - 1, Math.floor(Math.max(lastOff, 0) / 7) + 1);
-  const wk = [];
-  for(let w = 0; w <= lastWeek; w++){
-    const row = {w, from:addDays(today(), w * 7), to:addDays(today(), w * 7 + 6), inn:0, oth:0, cam:0, low:Infinity, end:0, names:[], back:0};
-    for(let i = w * 7; i < w * 7 + 7; i++){
-      row.inn += B.inn[i]; row.oth += B.oth[i]; row.cam += B.cam[i] + (offs.includes(i) ? P.pay : 0);
-      const arr = e > 0 && i >= 7 * e ? W : 0;
-      row.low = Math.min(row.low, R.low[i] + arr); row.end = R.end[i] + arr;
-      for(const x of B.who[i]) row.names.push(`${x.n} ${camPhp(x.a)}`);
-      if(offs.includes(i)) row.names.push(`${c.name} ${camPhp(P.pay)}`);
-      if(e > 0 && i === 7 * e) row.back = W;
+  // -- week by week: each week opens to show every line of it, with what is left after each one
+  const dn = d => new Date(d + "T00:00:00").toLocaleDateString("en-PH", {weekday:"short", month:"short", day:"numeric"});
+  const wLabel = (bk, w) => {
+    const f = addDays(today(), bk.i0), t = addDays(today(), bk.i1);
+    return {title: bk.i0 === 0 ? `Today to ${dn(t)}` : `${dn(f)} to ${dn(t)}`, end: dn(t), tag: w === 0 ? "This week" : w === 1 ? "Next week" : `In ${w} weeks`};
+  };
+  const dShort = d => new Date(d + "T00:00:00").toLocaleDateString("en-PH", {weekday:"short", day:"numeric"});
+  const wk = blocks.slice(0, Math.min(blocks.length, lastBlock + 2)).map((bk, w) => {
+    const lines = [], raw = r2(B.liq0 + arrearsTotal());
+    let bal = bk.i0 === 0 ? raw : R.end[bk.i0 - 1] + arr(bk.i0 - 1);
+    const open = bal;
+    const line = (day, text, amt, kind) => { bal = r2(bal + amt); lines.push({day, text, amt, kind, left:bal}); };
+    if(bk.i0 === 0){
+      if(arrearsTotal() > 0) line("", "Overdue payments cleared first", -arrearsTotal(), "out");
+      if(c.simDown && P.n) line("", `${c.name} down payment, taken from your wallets`, -c.down, "cam");
     }
-    wk.push(row);
-  }
-  if(c.simDown && P.n) wk[0].cam += c.down, wk[0].names.unshift(`${c.name} down payment ${camPhp(c.down)}`);
-  const wrow = r => `<div class="mrow"><span class="mm">${r.w === 0 ? "This week" : r.w === 1 ? "Next week" : "In " + r.w + " weeks"}<small>${nice(r.from)} to ${nice(r.to)}</small>${r.back ? `<small class="ok">people pay you back +${camPhp(r.back)}</small>` : ""}${r.names.length ? `<small class="who">${r.names.map(esc).join(" · ")}</small>` : ""}</span>
-      <span class="num ok" data-l="Allowance in">${r.inn ? camSigned(r.inn) : "—"}</span>
-      <span class="num" data-l="Other payments">${r.oth ? camSigned(-r.oth) : "—"}</span>
-      <span class="num" data-l="Camera">${r.cam ? camSigned(-r.cam) : "—"}</span>
-      <span class="num end ${r.end < 0 ? "bad" : ""}" data-l="Left at week end"><b>${camPhp(r.end)}</b>${r.low < r.end - 1 ? `<small class="${r.low < 0 ? "bad" : "dim"}"> low ${camPhp(r.low)}</small>` : ""}</span></div>`;
+    for(let i = bk.i0; i <= bk.i1; i++){
+      const d = addDays(today(), i);
+      if(e > 0 && i === 7 * e) line(d, "People pay you back", W, "in");
+      const items = B.who[i].map(x => ({n:x.n, a:x.a, cam: done && x.n === L.label}));
+      if(offs.includes(i)) items.push({n:`${c.name} (BillEase)`, a:P.pay, cam:true});
+      for(const x of items) line(d, x.n, -x.a, x.cam ? "cam" : "out");
+      if(B.inn[i]) line(d, "Allowance", B.inn[i], "in");
+    }
+    return {w, open, end:R.end[bk.i1] + arr(bk.i1), lines, label:wLabel(bk, w)};
+  });
+  const wrow = r => `<details class="wkw ${r.w === 0 ? "now" : ""}"><summary>
+      <span class="chev">&rsaquo;</span>
+      <span class="wkt"><b>${r.label.title}</b><span class="sub">${r.label.tag}${r.lines.length ? ` · ${r.lines.length} line${r.lines.length > 1 ? "s" : ""}` : ""}</span></span>
+      <span class="wkn"><span class="bal num ${r.end < 0 ? "bad" : ""}">${camPhp(r.end)}</span><span class="sub">left at week end</span></span></summary>
+    <div class="wkb">
+      <div class="wkl sum"><span class="d"></span><span class="t">${r.w === 0 ? "In your wallets today" : "Left from last week"}</span><span class="m num">${camPhp(r.w === 0 ? B.liq0 + arrearsTotal() : r.open)}</span></div>
+      ${r.lines.map(x => `<div class="wkl ${x.kind === "in" ? "inc" : ""}"><span class="d">${x.day ? dShort(x.day) : ""}</span><span class="t">${esc(x.text)}</span>
+        <span class="m num">${x.amt < 0 ? "−" : "+"}${money(Math.abs(x.amt))}</span><span class="r num ${x.left < 0 ? "bad" : ""}">${camPhp(x.left)}</span></div>`).join("") || `<div class="empty" style="padding:12px 0 4px">Nothing due this week.</div>`}
+      <div class="wkl sum"><span class="d"></span><span class="t">Left at end of week</span><span class="m num ${r.end < 0 ? "bad" : ""}"><b>${camPhp(r.end)}</b></span></div>
+    </div></details>`;
   const WSHOW = 12, wrest = wk.slice(WSHOW);
-  $("#camWeeks").innerHTML = `<div class="mrow mhead"><span>Week</span><span>Allowance in</span><span>Other payments</span><span>Camera</span><span>Left at week end</span></div>` +
+  $("#camWeeks").innerHTML = `<div class="camread"><p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
     wk.slice(0, WSHOW).map(wrow).join("") +
-    (wrest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${wrest.length} more weeks, to ${nice(wrest[wrest.length - 1].to)}</span></summary>${wrest.map(wrow).join("")}</details>` : "") +
-    `<p class="sub camnote">Each week's balance is what is left in all your wallets after that week's allowance and payments. It starts from ${camPhp(B.liq0 + arrearsTotal())} today${c.simDown && !done ? `, less the ${camPhp(c.down)} down payment` : ""}${arrearsTotal() > 0 ? `, less ${camPhp(arrearsTotal())} overdue` : ""}.</p>`;
+    (wrest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${wrest.length} more weeks, to ${wrest[wrest.length - 1].label.end}</span></summary>${wrest.map(wrow).join("")}</details>` : "") +
+    `<p class="sub camnote">It starts from ${camPhp(B.liq0 + arrearsTotal())} in your wallets today${arrearsTotal() > 0 ? `, less ${camPhp(arrearsTotal())} overdue` : ""}${c.simDown && !done ? `, less the ${camPhp(c.down)} down payment` : ""}. Money people owe you only counts from the week you pick under Waiting on people.</p>`;
 
   // -- month by month
   const months = new Map(), t0 = today();
@@ -327,7 +345,7 @@ function renderCamera(){
       <span class="num ok" data-l="Allowance in">${m.inn ? camSigned(m.inn) : "—"}</span>
       <span class="num" data-l="Other payments">${m.oth ? camSigned(-m.oth) : "—"}</span>
       <span class="num" data-l="Camera">${m.cam ? camSigned(-m.cam) : "—"}</span>
-      <span class="num end ${m.end < 0 ? "bad" : ""}" data-l="Left at month end"><b>${camPhp(m.end)}</b>${m.low < m.end - 1 ? `<small class="${m.low < 0 ? "bad" : "dim"}"> low ${camPhp(m.low)}</small>` : ""}</span></div>`;
+      <span class="num end ${m.end < 0 ? "bad" : ""}" data-l="Left at month end"><b>${camPhp(m.end)}</b>${m.low < c.cushion && m.low < m.end - 1 ? `<small class="${m.low < 0 ? "bad" : "dim"}">dips to ${camPhp(m.low)}</small>` : ""}</span></div>`;
   // a two-year plan is 24 rows; the first eight are the ones that matter, the rest fold away
   const SHOW = 8, rest = list.slice(SHOW);
   const startBits = [`${camPhp(B.liq0 + arrearsTotal())} in your wallets today`];
@@ -337,8 +355,8 @@ function renderCamera(){
   if(!done && !c.ext && c.down > 0) why.push(`This takes the ${camPhp(c.down)} down payment out of your wallets today. If it will come from somewhere else, tick that under Down payment.`);
   if(done) why.push("The down payment is treated as already paid, so this starts from the wallet balances you have set.");
   if(S.assumePaid && W > 0) why.push(`Today's weekly outlook counts the ${money(W)} owed to you because "Count as already paid" is on. Here it is only counted if you pick a week under Waiting on people.`);
-  why.push("Today's weekly outlook shows each week's closing balance; the low here is the lowest single day, so it can dip below what a weekly figure shows.");
-  $("#camMonths").innerHTML = `<div class="camread"><p><b>How to read this.</b> Left at month end is what is in all your wallets on the month's last day: it starts from ${startBits.join(", ")}, adds the allowance, and takes off every payment due that month, including the camera. <b>low</b> is the lowest it gets on any single day in that month. Money people owe you is not counted.</p>
+  why.push("Today's weekly outlook groups its weeks from today's date; the weeks here run from your allowance day, so the two group the same payments differently.");
+  $("#camMonths").innerHTML = `<div class="camread"><p><b>How to read this.</b> Left at month end is what is in all your wallets on the month's last day: it starts from ${startBits.join(", ")}, adds the allowance, and takes off every payment due that month, including the camera. If it dips under your cushion on some day in the month, the row says "dips to". Money people owe you is not counted.</p>
       ${why.map(t => `<p class="sub">${t}</p>`).join("")}</div>
     <div class="mrow mhead"><span>Month</span><span>Allowance in</span><span>Other payments</span><span>Camera</span><span>Left at month end</span></div>` +
     list.slice(0, SHOW).map(mrow).join("") +
