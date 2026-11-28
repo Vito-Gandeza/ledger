@@ -275,7 +275,7 @@ function renderCamera(){
   const rows = [...byP.entries()].sort((a, b) => b[1] - a[1]);
   $("#camWait").innerHTML = rows.length ? `<div class="owedviz">
       <div class="eyebrow">Still coming back to you</div><div class="catchbig ok num">${money(W)}</div>
-      <p class="sub">None of it is counted in the green bars until you say when it arrives.</p>
+      <p class="sub">${e ? `Counted as arriving in week ${e}, so every figure here includes it from then. If they are late, the plan can look safer than it is.` : "None of it is counted until you say when it arrives."}</p>
       ${rows.map(([id, amt]) => { const p = person(id); return `<div class="owedrow"><span class="lbl">${esc(p ? p.name : "Someone")}</span>
         <span class="track"><i class="pos" style="width:${Math.round(amt / W * 100)}%"></i></span><span class="num">${money(amt)}</span></div>`; }).join("")}
     </div>
