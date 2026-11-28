@@ -571,7 +571,9 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .camform .camext .sl{margin-top:1px}
 .camread{padding:18px 22px 16px; display:grid; gap:8px; border-bottom:1px solid var(--line-soft); font-size:15px; line-height:1.5; color:var(--fg2); max-width:90ch}
 .camread b{color:var(--fg)}
-.mm small{display:block; font-size:13px; font-weight:400}
+.mm small{display:block; font-size:13px; font-weight:400; color:var(--dim)}
+.mm small.ok{color:var(--good)}
+.mm small.who{margin-top:2px; line-height:1.35}
 .ogrid{display:grid; grid-template-columns:auto repeat(2,minmax(0,1fr)); gap:8px; padding:16px; align-items:stretch}
 .ogrid > b{font-size:13px; font-weight:600; color:var(--dim); text-align:center; align-self:end}
 .olab{align-self:center; font-size:14px; color:var(--fg2); padding-right:4px; white-space:nowrap}
@@ -899,6 +901,10 @@ body[data-state="ready"] #welcome{display:none}
       <div class="card" id="camAllow"></div>
     </section>
   </div>
+  <section class="full">
+    <div class="shead"><h2>Week by week</h2><span class="sub">What is left each week</span></div>
+    <div class="card" id="camWeeks"></div>
+  </section>
   <section class="full">
     <div class="shead"><h2>Month by month</h2></div>
     <div class="card" id="camMonths"></div>
