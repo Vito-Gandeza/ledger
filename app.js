@@ -1335,6 +1335,26 @@ function demo(){
     ok(old.allowance.auto===true && old.allowance.lastAdded===today(), "an allowance saved before auto existed becomes automatic from the next one", old.allowance);
     ok(migrate(old).allowance.auto===true && migrate({accounts:[],loans:[],allowance:{...old.allowance,auto:false}}).allowance.auto===false, "an explicit choice survives a reload");
   }
+  // --- what-ifs: a scenario laid over the real baseline, never part of it ---
+  {
+    const S0 = S;
+    S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], camera:null, cash:null,
+      accounts:[{id:"m",parent:null,name:"Main",kind:"gotyme",bal:1000,loanId:""}], allowance:null,
+      whatif:{items:[{id:"a",label:"Cash elsewhere",amt:500,date:addDays(today(),3),rep:"once",count:1,on:true},
+                     {id:"b",label:"New lens",amt:-200,date:addDays(today(),5),rep:"week",count:3,on:true},
+                     {id:"c",label:"Off",amt:900,date:today(),rep:"once",count:1,on:false}], show:true}};
+    ok(wiActive().length === 2, "a what-if switched off is not active");
+    ok(wiDates({date:"2026-01-31",rep:"month",count:3}).join() === "2026-01-31,2026-02-28,2026-03-31", "a monthly what-if clamps to short months");
+    const B = camBase(""), B2 = camBaseWith(B, wiActive());
+    ok(B2.inn[3] === 500 && B2.oth[5] === 200 && B2.oth[12] === 200 && B2.oth[19] === 200 && B2.oth[26] === 0, "money in lands after dues, money out repeats on its dates");
+    ok(B.inn[3] === 0 && B.oth[5] === 0 && camBase("").oth[5] === 0, "the real baseline is untouched");
+    ok(B2.who[3][0].a === -500 && B2.who[5][0].a === 200 && /^What if/.test(B2.who[5][0].n), "each what-if is named so the weeks can show it");
+    ok(camSim(B2, 0, 0, [], true).end[6] === 1300 && camSim(B, 0, 0, [], true).end[6] === 1000, "the scenario moves the balance, the real baseline does not", camSim(B2, 0, 0, [], true).end[6]);
+    const real = cashSolve(cashOf(), B, {d0:0, step:1000, ownMax:0, refine:false, arrAt:-1, arrAmt:0});
+    const scen = cashSolve(cashOf(), B2, {d0:0, step:1000, ownMax:0, refine:false, arrAt:-1, arrAmt:0});
+    ok(real.best && scen.best, "the best mix can be searched on either baseline; the page only ever passes it the real one");
+    S = S0;
+  }
   // --- cash loans for a second-hand camera: quotes from the lenders' apps ---
   {
     const cs = cashOf();

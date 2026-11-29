@@ -383,7 +383,11 @@ function renderCash(){
     }).join("") + `<p class="sub camnote" style="padding-top:12px">Mark each payment paid on the Loans tab. The cash you borrowed went straight to the seller, so your wallet balances here are unchanged.</p>`;
   }
 
-  cashTables(cs, B, R, evs, ownNow, d0, W, e, A, done);
+  // what-ifs: laid over the charts and tables only; the answer above and the best mix stay on the real numbers
+  const WI = wiActive(), scen = WI.length > 0, WIshow = scen && wiOf().show;
+  const B2 = scen ? camBaseWith(B, WI) : B, R2 = scen ? cashWalk(B2, evs, ownNow, d0, arrAt, arrAmt) : R;
+  whatifRender($("#cashWhatif"), {real:R, scen:R2, cushion:cs.cushion, any:scen});
+  cashTables(cs, WIshow ? B2 : B, WIshow ? R2 : R, evs, ownNow, d0, W, e, A, done, WIshow ? WI : null);
   cashCompare(cs, B, arrAt, arrAmt, W, done);
   cashQuotesCard(cs);
 }
@@ -400,7 +404,7 @@ function walletBar(cs){
 }
 
 // the chart, the weeks and the months, the same way the BillEase plan draws them
-function cashTables(cs, B, R, evs, own, d0, W, e, A, done){
+function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi){
   const lastEv = evs.length ? evs[evs.length - 1].day : 0;
   let lastLoan = 0; if(done) cs.loanIds.forEach(id => unpaid(loan(id)).forEach(i => { lastLoan = Math.max(lastLoan, daysTo(i.due)); }));
   const lastOff = Math.max(lastEv, lastLoan, d0);
@@ -426,7 +430,7 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done){
     <div class="camkey"><span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="pos" width="14" height="14" rx="3"/></svg>Money you'd have, end of each week</span>
       ${W > 0 ? `<span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hat" x="1" y="1" width="12" height="12" rx="3"/></svg>Still owed to you, ${e ? `expected in ${e} week${e > 1 ? "s" : ""}` : "not counted"}</span>` : ""}
       <span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="neg" width="14" height="14" rx="3"/></svg>Below zero</span></div></div>`;
-  $("#cashChartNote").textContent = A ? `${money(A.amount)} allowance every ${WEEKDAYS[A.weekday]} counted` : "No allowance counted";
+  $("#cashChartNote").textContent = (A ? `${money(A.amount)} allowance every ${WEEKDAYS[A.weekday]} counted` : "No allowance counted") + (wi ? " · with your what-ifs" : "");
 
   // weeks that open to every line
   const evBy = new Map(); evs.forEach(x => { if(!evBy.has(x.day)) evBy.set(x.day, []); evBy.get(x.day).push(x); });
@@ -441,7 +445,7 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done){
       const d = addDays(today(), i);
       if(i === d0 && own) line(d, own > 0 ? `${cs.item}: the part from your wallets` : "Borrowed cash left over", -own, "cam");
       if(e > 0 && i === 7 * e) line(d, "People pay you back", W, "in");
-      for(const x of B.who[i]) line(d, x.n, -x.a, "out");
+      for(const x of B.who[i]) line(d, x.n, -x.a, x.a < 0 ? "in" : "out");
       for(const x of (evBy.get(i) || [])) line(d, x.name, -x.amt, "cam");
       if(B.inn[i]) line(d, "Allowance", B.inn[i], "in");
     }
@@ -455,7 +459,7 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done){
         <span class="m num">${x.amt < 0 ? "−" : "+"}${money(Math.abs(x.amt))}</span><span class="r num ${x.left < 0 ? "bad" : ""}">${camPhp(x.left)}</span></div>`).join("") || `<div class="empty" style="padding:12px 0 4px">Nothing due this week.</div>`}
       <div class="wkl sum"><span class="d"></span><span class="t">Left at end of week</span><span class="m num ${r.end < 0 ? "bad" : ""}"><b>${camPhp(r.end)}</b></span></div></div></details>`;
   const SH = 12, rest = wk.slice(SH);
-  $("#cashWeeks").innerHTML = `<div class="camread"><p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week, the new loans included, has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
+  $("#cashWeeks").innerHTML = `<div class="camread">${wi ? wiNote(wi) : ""}<p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week, the new loans included, has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
     wk.slice(0, SH).map(wrow).join("") +
     (rest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${rest.length} more weeks, to ${rest[rest.length - 1].label.end}</span></summary>${rest.map(wrow).join("")}</details>` : "") +
     `<p class="sub camnote">It starts from ${camPhp(B.liq0 + arrearsTotal())} in your wallets today${arrearsTotal() > 0 ? `, less ${camPhp(arrearsTotal())} overdue` : ""}${own > 0 ? `, less ${camPhp(own)} of your own money on ${cashDn(addDays(today(), d0))}` : ""}. Money people owe you only counts from the week you pick.</p>`;

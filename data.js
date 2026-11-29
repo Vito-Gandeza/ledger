@@ -309,6 +309,7 @@ function migrate(s){
   }
   s.camera = s.camera && typeof s.camera === "object" && !Array.isArray(s.camera) ? {...s.camera} : null;
   s.cash = s.cash && typeof s.cash === "object" && !Array.isArray(s.cash) ? {...s.cash} : null;
+  s.whatif = s.whatif && typeof s.whatif === "object" && !Array.isArray(s.whatif) ? {...s.whatif} : null;
   s.v = DATA_V;
   return s;
 }

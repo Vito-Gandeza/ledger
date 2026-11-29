@@ -703,6 +703,9 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .zoomrow button:active{transform:scale(.92)}
 .zoomrow button:focus-visible{outline:2px solid var(--accent-hi); outline-offset:2px}
 .zoomrow b{min-width:38px; text-align:center; color:var(--fg); font-weight:500}
+.wirow{gap:10px 14px}
+.wirow .amt{font-size:16px}
+.wisum{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:14px 16px; background:var(--sunk); font-size:15px; line-height:1.45; border-top:1px solid var(--line-soft)}
 .walletbar{display:grid; gap:8px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line-soft)}
 .wchips{display:flex; flex-wrap:wrap; gap:8px}
 .wchip{display:inline-flex; gap:8px; align-items:center; min-height:38px; padding:0 14px; border-radius:var(--pill); background:var(--fill); color:var(--fg); font-size:14px; transition:background .15s var(--ease), transform .12s var(--ease)}
@@ -997,6 +1000,10 @@ body[data-state="ready"] #welcome{display:none}
       <div class="shead"><h2>Your allowance</h2></div>
       <div class="card" id="camAllow"></div>
     </section>
+    <section>
+      <div class="shead"><h2>What if&hellip;</h2><span class="sub">Not listed yet</span></div>
+      <div class="card" id="camWhatif"></div>
+    </section>
   </div>
   <section class="full">
     <div class="shead"><h2>Week by week</h2><span class="sub">What is left each week</span></div>
@@ -1057,6 +1064,10 @@ body[data-state="ready"] #welcome{display:none}
         <div class="shead"><h2>Your money, week by week</h2><span class="sub" id="cashChartNote"></span></div>
         <div class="card" id="cashChart"></div>
       </section>
+      <section id="cashSecWhatif">
+        <div class="shead"><h2>What if&hellip;</h2><span class="sub">Not listed yet</span></div>
+        <div class="card" id="cashWhatif"></div>
+      </section>
       <section id="cashSecWhen">
         <div class="shead"><h2>What if I wait?</h2></div>
         <div class="card" id="cashWhen"></div>
@@ -1086,6 +1097,7 @@ body[data-state="ready"] #welcome{display:none}
 
 <script src="data.js"></script>
 <script src="render.js"></script>
+<script src="whatif.js"></script>
 <script src="camera.js"></script>
 <script src="cash.js"></script>
 <script src="app.js"></script>

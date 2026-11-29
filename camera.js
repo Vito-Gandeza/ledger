@@ -130,10 +130,10 @@ const camMonth = ym => new Date(ym + "-01T00:00:00").toLocaleDateString("en-PH",
 function renderCamera(){
   const root = document.querySelector('[data-view="camera"]'); if(!root) return;
   const c = camOf(), done = c.committed, L = done ? loan(c.loanId) : null;
-  const B = camBase(done ? c.loanId : ""), P = camPlan(c);
+  let B = camBase(done ? c.loanId : ""); const P = camPlan(c);
   const offs = done ? [] : camOffsets(P.dates);
   const W = owedToMeRaw(), e = c.expect;
-  const R = camSim(B, c.simDown, P.pay, offs, true, e > 0 ? 7 * e : -1, e > 0 ? W : 0);
+  let R = camSim(B, c.simDown, P.pay, offs, true, e > 0 ? 7 * e : -1, e > 0 ? W : 0);
   const ok = R.min >= c.cushion;
   const A = S.allowance;
 
@@ -240,6 +240,12 @@ function renderCamera(){
   $("#camOpts").innerHTML = done ? `<div class="empty">The plan is on your Loans tab. Remove it from Loans to compare other terms.</div>` : opts + "</div>";
   $("#camOptsNote").textContent = `At ${camPhp(c.down)} down, keeping ${camPhp(c.cushion)} spare`;
 
+  // -- what-ifs: laid over the charts and tables below only. The answer above, the option grid and the best plan stay on the real numbers.
+  const WI = wiActive(), scen = WI.length > 0, WIshow = scen && wiOf().show;
+  const B2 = scen ? camBaseWith(B, WI) : B, R2 = scen ? camSim(B2, c.simDown, P.pay, offs, true, e > 0 ? 7 * e : -1, e > 0 ? W : 0) : R;
+  whatifRender($("#camWhatif"), {real:R, scen:R2, cushion:c.cushion, any:scen});
+  if(WIshow){ B = B2; R = R2; }
+
   // -- week by week: solid = money you would have, hatched = still owed to you
   const lastOff = done ? (unpaid(L).length ? daysTo(unpaid(L)[unpaid(L).length - 1].due) : 0) : (offs.length ? offs[offs.length - 1] : 0);
   // Weeks start on the allowance day (Monday, say) and end the day before the next one; the first
@@ -267,7 +273,7 @@ function renderCamera(){
     <div class="camkey"><span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="pos" width="14" height="14" rx="3"/></svg>Money you'd have, end of each week</span>
       ${W > 0 ? `<span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hat" x="1" y="1" width="12" height="12" rx="3"/></svg>Still owed to you, ${e ? `expected in ${e} week${e > 1 ? "s" : ""}` : "not counted"}</span>` : ""}
       <span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="neg" width="14" height="14" rx="3"/></svg>Below zero</span></div></div>`;
-  $("#camChartNote").textContent = A ? `${money(A.amount)} allowance every ${WEEKDAYS[A.weekday]} counted` : "No allowance counted";
+  $("#camChartNote").textContent = (A ? `${money(A.amount)} allowance every ${WEEKDAYS[A.weekday]} counted` : "No allowance counted") + (WIshow ? " · with your what-ifs" : "");
 
   // -- who still owes you
   const byP = new Map();
@@ -313,7 +319,7 @@ function renderCamera(){
       if(e > 0 && i === 7 * e) line(d, "People pay you back", W, "in");
       const items = B.who[i].map(x => ({n:x.n, a:x.a, cam: done && x.n === L.label}));
       if(offs.includes(i)) items.push({n:`${c.name} (BillEase)`, a:P.pay, cam:true});
-      for(const x of items) line(d, x.n, -x.a, x.cam ? "cam" : "out");
+      for(const x of items) line(d, x.n, -x.a, x.a < 0 ? "in" : x.cam ? "cam" : "out");
       if(B.inn[i]) line(d, "Allowance", B.inn[i], "in");
     }
     return {w, open, end:R.end[bk.i1], lines, label:wLabel(bk, w)};
@@ -329,7 +335,7 @@ function renderCamera(){
       <div class="wkl sum"><span class="d"></span><span class="t">Left at end of week</span><span class="m num ${r.end < 0 ? "bad" : ""}"><b>${camPhp(r.end)}</b></span></div>
     </div></details>`;
   const WSHOW = 12, wrest = wk.slice(WSHOW);
-  $("#camWeeks").innerHTML = `<div class="camread"><p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
+  $("#camWeeks").innerHTML = `<div class="camread">${WIshow ? wiNote(WI) : ""}<p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
     wk.slice(0, WSHOW).map(wrow).join("") +
     (wrest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${wrest.length} more weeks, to ${wrest[wrest.length - 1].label.end}</span></summary>${wrest.map(wrow).join("")}</details>` : "") +
     `<p class="sub camnote">It starts from ${camPhp(B.liq0 + arrearsTotal())} in your wallets today${arrearsTotal() > 0 ? `, less ${camPhp(arrearsTotal())} overdue` : ""}${c.simDown && !done ? `, less the ${camPhp(c.down)} down payment` : ""}. Money people owe you only counts from the week you pick under Waiting on people.</p>`;
@@ -392,7 +398,7 @@ function renderCamera(){
   if(done) why.push("The down payment is treated as already paid, so this starts from the wallet balances you have set.");
   if(S.assumePaid && W > 0) why.push(`Today's weekly outlook counts the ${money(W)} owed to you because "Count as already paid" is on. Here it is only counted if you pick a week under Waiting on people.`);
   why.push("Today's weekly outlook groups its weeks from today's date; the weeks here run from your allowance day, so the two group the same payments differently.");
-  $("#camMonths").innerHTML = `<div class="camread"><p><b>How to read this.</b> Left at month end is what is in all your wallets on the month's last day: it starts from ${startBits.join(", ")}, adds the allowance, and takes off every payment due that month, including the camera. If it dips under your cushion on some day in the month, the row says "dips to". Money people owe you is not counted.</p>
+  $("#camMonths").innerHTML = `<div class="camread">${WIshow ? wiNote(WI) : ""}<p><b>How to read this.</b> Left at month end is what is in all your wallets on the month's last day: it starts from ${startBits.join(", ")}, adds the allowance, and takes off every payment due that month, including the camera. If it dips under your cushion on some day in the month, the row says "dips to". Money people owe you is not counted.</p>
       ${why.map(t => `<p class="sub">${t}</p>`).join("")}</div>
     <div class="mrow mhead"><span>Month</span><span>Allowance in</span><span>Other payments</span><span>Camera</span><span>Left at month end</span></div>` +
     list.slice(0, SHOW).map(mrow).join("") +
