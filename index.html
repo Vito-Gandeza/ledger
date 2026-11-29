@@ -691,6 +691,15 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
   .lend{padding:16px}
 }
 
+.walletbar{display:grid; gap:8px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line-soft)}
+.wchips{display:flex; flex-wrap:wrap; gap:8px}
+.wchip{display:inline-flex; gap:8px; align-items:center; min-height:38px; padding:0 14px; border-radius:var(--pill); background:var(--fill); color:var(--fg); font-size:14px; transition:background .15s var(--ease), transform .12s var(--ease)}
+.wchip b{font-weight:600}
+.wchip[aria-pressed="false"]{background:none; box-shadow:inset 0 0 0 1px var(--line); color:var(--dim); text-decoration:line-through}
+.wchip[aria-pressed="false"] b{font-weight:400}
+.wchip:active{transform:scale(.96)}
+.wchip:focus-visible{outline:2px solid var(--accent-hi); outline-offset:2px}
+
 /* ---------- welcome ---------- */
 #welcome{max-width:520px; margin:10vh auto; text-align:center}
 #welcome .mark{width:76px; height:76px; margin:0 auto 22px; border-radius:20px;
@@ -1008,7 +1017,7 @@ body[data-state="ready"] #welcome{display:none}
             <p class="sub" id="cashDelayNote" style="margin-top:8px"></p>
           </div>
           <div class="camgrid2">
-            <label><span class="eyebrow">Most I'd add from my wallets</span><input id="cashOwnMax" type="number" inputmode="numeric" min="0" step="100"></label>
+            <label><span class="eyebrow">Cap on what I'd add (blank: all)</span><input id="cashOwnMax" type="number" inputmode="numeric" min="0" step="100"></label>
             <label><span class="eyebrow">Keep at least</span><input id="cashCushion" type="number" inputmode="numeric" min="0" step="100"></label>
           </div>
           <div><label for="cashExpect" class="eyebrow" style="margin-bottom:6px">Money owed to me <span id="cashOwedAmt"></span></label>

@@ -14,7 +14,7 @@ const CASH_KEYS = ["lazada", "atome", "billease"];
 let cashQid = 0;
 const cashQ = (lender, amount, term, pay) => ({id:"q" + (++cashQid), lender, amount, term, pay});
 const CASH_DEF = {
-  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownMax:0, delay:0, cushion:0,
+  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownCap:null, wallets:{}, delay:0, cushion:0,
   lenders:{
     lazada:{name:"Lazada", per:"month", on:true, max:15000, ranges:{}},
     // Atome only offers 9 months above PHP 20,000, and 6 months up to it; the 30,000 ceiling is a guess
@@ -45,7 +45,12 @@ function cashOf(){
     c.mix[k] = {amt:Math.max(0, Math.round((Number(m.amt) || 0) / 100) * 100), term};
   }
   c.target = Math.max(0, r2(c.target)) || CASH_DEF.target;
-  c.ownMax = Math.max(0, r2(c.ownMax));
+  // The money I could add comes from the wallets themselves: every wallet that holds something counts
+  // unless it is switched off, and an optional cap can only lower it. (An older saved ownMax acts as a cap.)
+  const off = s.wallets || {};
+  c.pool = r2(S.accounts.filter(a => off[a.id] !== false).reduce((t, a) => t + Math.max(0, a.bal), 0));
+  c.ownCap = s.ownCap != null && s.ownCap !== "" ? Math.max(0, r2(s.ownCap)) : (s.ownMax > 0 ? r2(s.ownMax) : null);
+  c.ownMax = Math.max(0, Math.floor(Math.min(c.pool, c.ownCap == null ? Infinity : c.ownCap) / 100) * 100);
   c.cushion = Math.max(0, r2(c.cushion));
   c.delay = [0, 1, 2, 3, 4].includes(+c.delay) ? +c.delay : 0;
   c.loanIds = (Array.isArray(c.loanIds) ? c.loanIds : []).filter(id => loan(id));
@@ -243,7 +248,8 @@ function renderCash(){
   const B = camBase(""), A = S.allowance;
   const arrAt = e > 0 ? 7 * e : -1, arrAmt = e > 0 ? W : 0;
   const setV = (id, v) => { const el = $(id); if(el && document.activeElement !== el) el.value = v; };
-  setV("#cashItem", cs.item); setV("#cashTarget", cs.target); setV("#cashOwnMax", cs.ownMax); setV("#cashCushion", cs.cushion);
+  const oc = $("#cashOwnMax"); if(oc) oc.placeholder = "All " + camPhp(cs.pool);
+  setV("#cashItem", cs.item); setV("#cashTarget", cs.target); setV("#cashOwnMax", cs.ownCap == null ? "" : cs.ownCap); setV("#cashCushion", cs.cushion);
   document.querySelectorAll('input[name="cashDelay"]').forEach(i => i.checked = +i.value === cs.delay);
   $("#cashFields").disabled = done;
   $("#cashState").textContent = done ? "Loans are in your ledger" : "Not taken yet";
@@ -292,7 +298,7 @@ function renderCash(){
   cashTermsSig = termsSig;
   const own = cs.target - sumAmt, pct = cs.target ? Math.min(100, Math.round(sumAmt / cs.target * 100)) : 0;
   $("#mixfoot").innerHTML = `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${cs.target}" aria-valuenow="${Math.min(sumAmt, cs.target)}" aria-label="Borrowed so far"><i style="width:${pct}%"></i></div>
-    <p class="sub">${camPhp(sumAmt)} borrowed of ${camPhp(cs.target)}${own > 0 ? `, so <b>${camPhp(own)} would come from your wallets</b>` : own < 0 ? `, which is <b>${camPhp(-own)} more than the camera costs</b> (it stays in your wallets)` : ", the whole price"}.</p>`;
+    <p class="sub">${camPhp(sumAmt)} borrowed of ${camPhp(cs.target)}${own > 0 ? `, so <b>${camPhp(own)} would come from your wallets</b>${own > cs.pool ? ` <span class="bad">(the wallets switched on hold only ${camPhp(cs.pool)})</span>` : ""}` : own < 0 ? `, which is <b>${camPhp(-own)} more than the camera costs</b> (it stays in your wallets)` : ", the whole price"}.</p>`;
   $("#cashSecMix").hidden = done;
 
   // -- the walk
@@ -332,6 +338,7 @@ function renderCash(){
         ${done ? `<button class="btn ghost bad" data-cash-remove>Remove these loans</button>`
                : `<button class="btn ${ok && sumAmt ? "" : "primary"}" data-cash-best>Find the best mix</button>
                   <button class="btn ${ok && sumAmt && !anyBad ? "primary" : ""}" data-cash-commit ${sumAmt && !anyBad ? "" : "disabled"}>Add these loans to my ledger</button>`}</div>
+      ${done ? "" : walletBar(cs)}
     </div>
     <div class="vfig">
       <div><span class="eyebrow">In your wallets today</span><b class="num">${camPhp(B.liq0 + arrearsTotal())}</b></div>
@@ -356,6 +363,16 @@ function renderCash(){
   if(!cashAuto && !done && !sumAmt && cs.target > 0){ cashAuto = true; setTimeout(() => cashBest(true), 0); }
 }
 let cashMsg = "";
+
+// The wallets "Find the best mix" may draw from, switched on and off right where the answer is.
+function walletBar(cs){
+  const off = (S.cash && S.cash.wallets) || {};
+  const list = S.accounts.filter(a => a.bal > 0 || off[a.id] === false);
+  if(!list.length) return `<div class="walletbar"><span class="sub">None of your wallets hold anything to add.</span></div>`;
+  return `<div class="walletbar"><span class="eyebrow">Money I could add from my wallets</span>
+    <div class="wchips" role="group" aria-label="Wallets I could add money from">${list.map(a => `<button type="button" class="wchip" data-cash-wallet="${a.id}" aria-pressed="${off[a.id] !== false}">${esc(a.name)} <b class="num">${camPhp(a.bal)}</b></button>`).join("")}</div>
+    <span class="sub">Up to <b class="num">${camPhp(cs.ownMax)}</b> from the ones switched on${cs.ownCap != null ? `, capped at ${camPhp(cs.ownCap)}` : ""}. The best mix uses it only where it saves interest and keeps you above ${camPhp(cs.cushion)}.</span></div>`;
+}
 
 // the chart, the weeks and the months, the same way the BillEase plan draws them
 function cashTables(cs, B, R, evs, own, d0, W, e, A, done){
@@ -464,15 +481,17 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
     wEl.innerHTML = w + `</div><p class="sub camnote" style="padding-top:12px">The cheapest mix that keeps you above ${camPhp(cs.cushion)} for each day you could take the loans. Tap one to see its weeks above.</p>`;
     if(tok !== cashTok) return;
     // own money
-    const opts = [0, 500, 1000, 2000, 3000, 5000].filter(v => v <= Math.max(0, B.liq0));
+    const all = Math.floor(cs.pool / 100) * 100;
+    const opts = [...new Set([0, 500, 1000, 2000, 3000, 5000].filter(v => v < all).concat(all > 0 ? [all] : []))];
     const base = solve(cs.delay, 0);
     let o = `<div class="cmprows">`;
     for(const v of opts){
       const r = v === 0 ? base : solve(cs.delay, v);
       const saved = r && base && r.safe && base.safe ? base.best.interest - r.best.interest : null;
-      o += `<button type="button" class="cmprow ${v === cs.ownMax ? "on" : ""}" data-cash-own="${v}" aria-pressed="${v === cs.ownMax}"><span class="cl"><b>${v ? "Add up to " + camPhp(v) : "Loans only"}</b><span class="sub">${v ? "of your own money" : "borrow all of it"}</span></span><span class="cr">${rowOf(r, saved > 0.5 ? ` · saves <b class="ok num">${camPhp(saved)}</b>` : "")}</span></button>`;
+      const isAll = v === all && v > 0, cur = isAll ? cs.ownCap == null : cs.ownCap === v;
+      o += `<button type="button" class="cmprow ${cur ? "on" : ""}" data-cash-own="${isAll ? "all" : v}" aria-pressed="${cur}"><span class="cl"><b>${isAll ? "All my wallets" : v ? "Add up to " + camPhp(v) : "Loans only"}</b><span class="sub">${isAll ? "up to " + camPhp(v) : v ? "of your own money" : "borrow all of it"}</span></span><span class="cr">${rowOf(r, saved > 0.5 ? ` · saves <b class="ok num">${camPhp(saved)}</b>` : "")}</span></button>`;
     }
-    oEl.innerHTML = o + `</div><p class="sub camnote" style="padding-top:12px">A little of your own money can avoid a longer, dearer loan. It only helps if your wallets can spare it, which is what the "least" figure checks. Tap one to set the most you'd add.</p>`;
+    oEl.innerHTML = o + `</div><p class="sub camnote" style="padding-top:12px">A little of your own money can avoid a longer, dearer loan. It only helps if your wallets can spare it, which is what the "least" figure checks. Tap one to cap what you'd add; "All my wallets" lets the best mix use whatever it can.</p>`;
   }, 30);
 }
 
@@ -547,7 +566,7 @@ function cashCommit(){
 const cashOn = (sel, ev, fn) => { const el = $(sel); if(el) el.addEventListener(ev, fn); };
 cashOn("#cashItem", "input", e => cashSet({item:e.target.value}, true));
 cashOn("#cashTarget", "change", e => { const v = parseFloat(e.target.value); if(v > 0) cashSet({target:v}); });
-cashOn("#cashOwnMax", "change", e => cashSet({ownMax:Math.max(0, parseFloat(e.target.value) || 0)}));
+cashOn("#cashOwnMax", "change", e => cashSet({ownMax:0, ownCap:e.target.value.trim() === "" ? null : Math.max(0, parseFloat(e.target.value) || 0)}));
 cashOn("#cashCushion", "change", e => cashSet({cushion:Math.max(0, parseFloat(e.target.value) || 0)}));
 cashOn("#cashExpect", "change", e => camSet({expect:+e.target.value}));
 document.querySelectorAll('input[name="cashDelay"]').forEach(i => i.addEventListener("change", () => { cashMsg = ""; cashSet({delay:+i.value}); }));
@@ -576,7 +595,8 @@ $("#camCashWrap")?.addEventListener("click", e => {
     logIt("Removed the Sony A6400 plan from loans"); camSet({loanId:"", committed:false});
   }
   if(t.dataset.cashDelay != null){ cashMsg = ""; cashSet({delay:+t.dataset.cashDelay}); }
-  if(t.dataset.cashOwn != null) cashSet({ownMax:+t.dataset.cashOwn});
+  if(t.dataset.cashOwn != null) cashSet({ownMax:0, ownCap:t.dataset.cashOwn === "all" ? null : +t.dataset.cashOwn});
+  if(t.dataset.cashWallet){ const w = {...((S.cash && S.cash.wallets) || {})}; w[t.dataset.cashWallet] = w[t.dataset.cashWallet] === false; cashSet({wallets:w}); }
   if(t.dataset.limits) askLimits(t.dataset.limits);
   if(t.dataset.quoteAdd) askQuote(t.dataset.quoteAdd, null);
   if(t.dataset.quoteEdit){ const q = cashOf().quotes.find(x => x.id === t.dataset.quoteEdit); if(q) askQuote(q.lender, q); }

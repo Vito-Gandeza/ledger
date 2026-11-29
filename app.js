@@ -1336,6 +1336,21 @@ function demo(){
     ok(late.best.min > poor.best.min, "waiting a week lets an allowance land first", [late.best.min, poor.best.min]);
     const dsNow = cashDays(cashOf(), "billease", 4, 0), dsWait = cashDays(cashOf(), "billease", 4, 7);
     ok(dsNow[0] === 7 && dsNow.length === 16 && dsWait[0] === 14, "BillEase pays weekly from a week after the cash arrives");
+    // the most I could add comes from the wallets themselves
+    S.accounts = [{id:"m",parent:null,name:"Main",kind:"gotyme",bal:6402.76,loanId:""},{id:"g",parent:null,name:"GCash",kind:"gcash",bal:162,loanId:""},{id:"z",parent:null,name:"Empty",kind:"cash",bal:0,loanId:""}];
+    S.cash = null;
+    ok(cashOf().pool === 6564.76 && cashOf().ownMax === 6500, "by default every wallet counts, rounded down to the hundred", [cashOf().pool, cashOf().ownMax]);
+    S.cash = {wallets:{m:false}};
+    ok(cashOf().pool === 162 && cashOf().ownMax === 100, "a wallet switched off is left out", cashOf().ownMax);
+    S.cash = {ownCap:3000};
+    ok(cashOf().ownMax === 3000, "a cap can lower it", cashOf().ownMax);
+    S.cash = {ownCap:99999};
+    ok(cashOf().ownMax === 6500, "but never raise it above what the wallets hold", cashOf().ownMax);
+    S.cash = {ownMax:500};
+    ok(cashOf().ownMax === 500 && cashOf().ownCap === 500, "an older saved ownMax still acts as a cap");
+    S.cash = null; S.accounts[0].bal = 20000; S.allowance.amount = 800;
+    const used = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:cashOf().ownMax, refine:true, arrAt:-1, arrAmt:0});
+    ok(used.best.own > 0 && used.best.interest < 15003, "with plenty in the wallets the best mix uses some of it and costs less", [used.best.own, used.best.interest]);
     S = S0;
   }
   // --- the camera plan walks the days: a dip between two paydays is found ---
