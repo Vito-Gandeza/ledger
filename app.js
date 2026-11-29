@@ -1380,6 +1380,15 @@ function demo(){
     ok(Math.round(rich.best.interest) === 15003 && rich.best.own === 0, "and costs PHP 15,003 of interest", rich.best.interest);
     S.accounts[0].bal = 1000; S.allowance.amount = 800;
     const poor = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:0, refine:true, arrAt:-1, arrAmt:0});
+    // the solver and the day-by-day walk must agree on what a mix leaves to spare
+    {
+      const cs2 = cashOf(), B3 = camBase(""), r3 = cashSolve(cs2, B3, {d0:0, step:500, ownMax:0, refine:false, arrAt:-1, arrAmt:0});
+      const mix3 = {lazada:{amt:0,term:12}, atome:{amt:0,term:9}, billease:{amt:0,term:6}}; r3.best.parts.forEach(p => mix3[p.k] = {amt:p.amt, term:p.term});
+      const w3 = cashWalk(B3, cashEvents(cs2, mix3, 0), r3.best.own, 0, -1, 0);
+      ok(Math.abs(w3.min - r3.best.min) < 0.01 && w3.minDay === r3.best.minDay, "the search and the walk agree on the lowest point", [w3.min, r3.best.min]);
+      const sf = cashSolve(cs2, B3, {d0:0, step:500, ownMax:0, refine:false, arrAt:-1, arrAmt:0, safest:true});
+      ok(sf.best.min >= r3.best.min - 0.01, "the safest mix leaves at least as much to spare as the cheapest safe one", [sf.best.min, r3.best.min]);
+    }
     ok(poor.safe === false && poor.best.min < 0, "with too little money no mix is safe, and the closest one is reported", poor.best && poor.best.min);
     const late = cashSolve(cashOf(), camBase(""), {d0:7, step:500, ownMax:0, refine:true, arrAt:-1, arrAmt:0});
     ok(late.best.min > poor.best.min, "waiting a week lets an allowance land first", [late.best.min, poor.best.min]);
