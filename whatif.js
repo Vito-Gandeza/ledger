@@ -16,9 +16,19 @@ function wiOf(){
     date:x.id === "quick" || !/^\d{4}-\d\d-\d\d$/.test(x.date || "") ? today() : x.date,
     rep:WI_REP[x.rep] ? x.rep : "once", count:Math.max(1, Math.min(60, Math.round(+x.count || 1))), on:x.on !== false,
   }));
-  return {items, show:w.show !== false};
+  return {items, show:w.show !== false, plan:w.plan !== false};
 }
 const wiActive = () => wiOf().items.filter(x => x.on && x.amt !== 0);
+// With "plan around these" on (the default) the what-ifs are part of the baseline the answer, the options and the
+// best mix are worked out on, so extra money can mean borrowing less. Off, those stay on the real numbers.
+const wiPlanOn = () => wiActive().length > 0 && wiOf().plan;
+// Money from what-ifs that is in hand by the day the cash arrives can go towards the camera itself, so less is borrowed.
+function wiInHand(d0){
+  let t = 0;
+  for(const x of wiActive()) if(x.amt > 0) for(const d of wiDates(x)){ const off = daysTo(d); if(off >= 0 && off <= d0) t += x.amt; }
+  return r2(t);
+}
+const wiPlanBase = B => wiPlanOn() ? camBaseWith(B, wiActive()) : B;
 function wiDates(x){
   const n = x.rep === "once" ? 1 : x.count, out = [];
   for(let k = 0; k < n; k++) out.push(x.rep === "month" ? addMonths(x.date, k) : x.rep === "week" ? addDays(x.date, 7 * k) : x.rep === "2weeks" ? addDays(x.date, 14 * k) : x.date);
@@ -28,14 +38,17 @@ function wiDates(x){
 function camBaseWith(B, items){
   if(!items.length) return B;
   const inn = B.inn.slice(), oth = B.oth.slice(), who = B.who.map(a => a.slice());
+  let liq0 = B.liq0, wiNow = 0;
   for(const x of items) for(const d of wiDates(x)){
     const off = daysTo(d); if(off < 0 || off >= inn.length) continue;
+    // money that drops in today is in hand today: part of the starting balance, not of tonight's income
+    if(x.amt > 0 && off === 0){ liq0 = r2(liq0 + x.amt); wiNow = r2(wiNow + x.amt); continue; }
     if(x.amt > 0) inn[off] += x.amt; else oth[off] += -x.amt;
     who[off].push({n:"What if: " + x.label, a:-x.amt});
   }
-  return {...B, inn, oth, who};
+  return {...B, inn, oth, who, liq0, wiNow};
 }
-const wiNote = items => `<p class="sub"><b>Including your what-ifs</b> (${items.map(x => esc(x.label)).join(", ")}). They are only shown here, never in the answer at the top or in the best mix. Switch them off or hide them in the What if card.</p>`;
+const wiNote = (items, plan) => `<p class="sub"><b>Including your what-ifs</b> (${items.map(x => esc(x.label)).join(", ")}). ${plan ? "The best mix and the answer count them too, so they only hold if the what-ifs happen." : "They are only shown here, never in the answer at the top or in the best mix."} Switch them off or change this in the What if card.</p>`;
 
 const WI_QMAX = 60000;
 function whatifRender(el, info){
@@ -59,7 +72,7 @@ function whatifRender(el, info){
   if(info.any){
     const a = info.real, b = info.scen, ok = b.min >= info.cushion, diff = b.min - a.min;
     sum = `<div class="wisum"><span class="pill ${ok ? "on" : b.min < 0 ? "bad" : "warn"}">${ok ? "Safe" : b.min < 0 ? "Goes negative" : "Tight"}</span>
-      <span>With these, the least you'd have is <b class="num ${b.min < 0 ? "bad" : ""}">${camPhp(b.min)}</b> on ${nice(camWhen(b.minDay))}, against ${camPhp(a.min)} without them${Math.abs(diff) >= 1 ? ` (${fmt(diff)})` : ""}.</span></div>`;
+      <span>${info.extra ? info.extra + "<br>" : ""}With these, the least you'd have is <b class="num ${b.min < 0 ? "bad" : ""}">${camPhp(b.min)}</b> on ${nice(camWhen(b.minDay))}, against ${camPhp(a.min)} without them${Math.abs(diff) >= 1 ? ` (${fmt(diff)})` : ""}.</span></div>`;
   }
   el.querySelector(".wibody").innerHTML = `${list.map(x => `<div class="row wirow">
       <label class="switch" style="margin:0"><input type="checkbox" data-wi-on="${x.id}" ${x.on ? "checked" : ""}><span class="sl" aria-hidden="true"></span><span class="sr">Include ${esc(x.label)}</span></label>
@@ -68,8 +81,10 @@ function whatifRender(el, info){
       <button type="button" class="linkbtn" data-wi-edit="${x.id}">Edit</button></div>`).join("")}
     ${sum}
     <div class="row" style="gap:10px"><button type="button" class="btn mini" data-wi-add="in">+ Money in</button><button type="button" class="btn mini" data-wi-add="out">+ Money out</button>
-      ${w.items.length ? `<label class="switch grow" style="margin:0 0 0 auto; justify-content:flex-end"><input type="checkbox" data-wi-show ${w.show ? "checked" : ""}><span class="sl" aria-hidden="true"></span><span class="lb">Show in the charts and weeks</span></label>` : ""}</div>
-    <p class="sub camnote" style="padding-top:2px">${w.items.length ? "" : "Slide it, or add money that isn't in your wallets, or a cost that isn't listed, to see how it would change things. "}These never change the best mix or the answer at the top, so a "maybe" can't make a plan look safe.</p>`;
+      </div>
+    ${w.items.length ? `<div class="row wiplan"><label class="switch" style="margin:0"><input type="checkbox" data-wi-plan ${w.plan ? "checked" : ""}><span class="sl" aria-hidden="true"></span><span class="lb"><b>Plan around these</b>: the best mix and the answer count them, so you may borrow less</span></label></div>
+      ${w.plan ? "" : `<div class="row"><label class="switch" style="margin:0"><input type="checkbox" data-wi-show ${w.show ? "checked" : ""}><span class="sl" aria-hidden="true"></span><span class="lb">Still show them in the charts and weeks</span></label></div>`}` : ""}
+    <p class="sub camnote" style="padding-top:2px">${w.items.length ? (w.plan ? "They only help if they really happen. Switch this off to see the plan on your real numbers." : "Not counted in the best mix or the answer at the top.") : "Slide it, or add money that isn't in your wallets, or a cost that isn't listed, to see how it would change what you need to borrow."}</p>`;
 }
 
 function askWhatif(item, dir){
@@ -93,14 +108,14 @@ function askWhatif(item, dir){
     wiSave(items);
   });
 }
-function wiSave(items, show){ S.whatif = {items, show:show === undefined ? wiOf().show : show}; render(); }
+function wiSave(items, show, plan){ const cur = wiOf(); S.whatif = {items, show:show === undefined ? cur.show : show, plan:plan === undefined ? cur.plan : plan}; render(); }
 // the slider: extra money arriving today. Redrawn softly while dragging, saved when you pause.
 let wiT = 0;
 function wiQuick(v){
   v = Math.max(0, Math.round((+v || 0) / 100) * 100);
   const items = wiOf().items.filter(x => x.id !== "quick");
   if(v > 0) items.unshift({id:"quick", label:"Extra money today", amt:v, date:today(), rep:"once", count:1, on:true});
-  S.whatif = {items, show:true};
+  S.whatif = {items, show:true, plan:wiOf().plan};
   renderCamera(); renderCash();
   clearTimeout(wiT); wiT = setTimeout(() => { save(); renderSyncBtn(); queuePush(); pushHistory(); }, 350);
 }
@@ -116,4 +131,5 @@ document.addEventListener("change", e => {
   if(t.matches && t.matches("[data-wi-q]")){ wiQuick(t.value); return; }
   if(t.dataset && t.dataset.wiOn){ wiSave(wiOf().items.map(x => x.id === t.dataset.wiOn ? {...x, on:t.checked} : x)); }
   else if(t.dataset && t.hasAttribute("data-wi-show")) wiSave(wiOf().items, t.checked);
+  else if(t.dataset && t.hasAttribute("data-wi-plan")) wiSave(wiOf().items, undefined, t.checked);
 });

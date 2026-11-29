@@ -49,6 +49,8 @@ function cashOf(){
   // unless it is switched off, and an optional cap can only lower it. (An older saved ownMax acts as a cap.)
   const off = s.wallets || {};
   c.pool = r2(S.accounts.filter(a => off[a.id] !== false).reduce((t, a) => t + Math.max(0, a.bal), 0));
+  c.wiIn = wiPlanOn() ? wiInHand(([0, 1, 2, 3, 4].includes(+s.delay) ? +s.delay : 0) * 7) : 0;
+  c.pool = r2(c.pool + c.wiIn);
   c.ownCap = s.ownCap != null && s.ownCap !== "" ? Math.max(0, r2(s.ownCap)) : (s.ownMax > 0 ? r2(s.ownMax) : null);
   c.ownMax = Math.max(0, Math.floor(Math.min(c.pool, c.ownCap == null ? Infinity : c.ownCap) / 100) * 100);
   c.cushion = Math.max(0, r2(c.cushion));
@@ -221,7 +223,7 @@ function cashWalk(B, evs, own, d0, arrAt, arrAmt){
 
 // ---------- drawing ----------
 const cashDn = d => new Date(d + "T00:00:00").toLocaleDateString("en-PH", {weekday:"short", month:"short", day:"numeric"});
-let cashSig = "", cashTok = 0, cashTermsSig = "";
+let cashSig = "", cashTok = 0, cashTermsSig = "", cashRealSig = "", cashRealRes = null;
 
 function cashBuildMix(){
   const el = $("#cashMix"); if(!el || el.dataset.built) return;
@@ -251,7 +253,8 @@ function renderCash(){
   cashBuildMix();
 
   const cs = cashOf(), done = cs.committed, d0 = cs.delay * 7, cam = camOf(), W = owedToMeRaw(), e = cam.expect;
-  const B = camBase(""), A = S.allowance;
+  const Breal = camBase(""), A = S.allowance, WI = wiActive(), scen = WI.length > 0, planOn = wiPlanOn();
+  const B = planOn ? camBaseWith(Breal, WI) : Breal;
   const arrAt = e > 0 ? 7 * e : -1, arrAmt = e > 0 ? W : 0;
   const setV = (id, v) => { const el = $(id); if(el && document.activeElement !== el) el.value = v; };
   const oc = $("#cashOwnMax"); if(oc) oc.placeholder = "All " + camPhp(cs.pool);
@@ -335,7 +338,11 @@ function renderCash(){
       : `The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}. Keep about ${camPhp(cs.cushion - R.min)} more in your wallets before then.`;
     pill = ok ? ["on", "On track"] : [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
   } else if(!sumAmt){
-    head = "No lender to borrow from."; sub = "Switch on at least one lender that has a quote, or set an amount for one below."; pill = ["warn", "Nothing chosen"];
+    if(live && own > 0 && cashBestRes && cashBestRes.best && cashBestRes.best.parts.length === 0){
+      head = ok ? "You wouldn't need a loan." : "Your wallets can't quite cover it.";
+      sub = `${camPhp(own)} from your wallets and what-if money covers the ${camPhp(cs.target)}. The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}.`;
+      pill = ok ? ["on", "No loan"] : [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
+    } else { head = "No lender to borrow from."; sub = "Switch on at least one lender that has a quote, or set an amount for one below."; pill = ["warn", "Nothing chosen"]; }
   } else if(anyBad){
     head = "Check the amounts."; sub = "One of the loans is outside what that lender offers for the months chosen."; pill = ["warn", "Check amounts"];
   } else if(ok){
@@ -353,12 +360,12 @@ function renderCash(){
     return `<div class="mixrow"><b>${L.name}</b><span class="num">${camPhp(m.amt)}</span><span>${m.term} months</span><span class="num">${money(pm)} ${L.per === "week" ? "a week" : "a month"}</span></div>`;
   });
   if(own > 0) mixRows.push(`<div class="mixrow own"><b>My wallets</b><span class="num">${camPhp(own)}</span><span></span><span class="dim">no interest</span></div>`);
-  const mixHTML = done || !sumAmt ? "" : `<div class="mixlist"><div class="eyebrow">${live ? "Best mix for your limits" : "Your own mix"}</div>${mixRows.join("")}</div>`;
+  const mixHTML = done || (!sumAmt && !(own > 0)) ? "" : `<div class="mixlist"><div class="eyebrow">${live ? "Best mix for your limits" : "Your own mix"}</div>${mixRows.join("")}</div>`;
   $("#cashVerdict").innerHTML = `<div class="verdict">
     <div class="vmain">
       <div class="eyebrow">${esc(cs.item)} · ${camPhp(cs.target)} in cash ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
       <h2 class="vhead">${head}</h2>
-      <p class="sub vsub">${sub}${cashMsg ? ` <b>${cashMsg}</b>` : ""}</p>
+      <p class="sub vsub">${sub}${planOn ? ` <b>Counting ${WI.length} what-if${WI.length > 1 ? "s" : ""}.</b>` : ""}${cashMsg ? ` <b>${cashMsg}</b>` : ""}</p>
       ${mixHTML}
       <div class="acts"><span class="pill ${pill[0]}">${pill[1]}</span>
         ${done ? `<button class="btn ghost bad" data-cash-remove>Remove these loans</button>`
@@ -367,7 +374,7 @@ function renderCash(){
       ${done ? "" : walletBar(cs)}
     </div>
     <div class="vfig">
-      <div><span class="eyebrow">In your wallets today</span><b class="num">${camPhp(B.liq0 + arrearsTotal())}</b></div>
+      <div><span class="eyebrow">In your wallets today</span><b class="num">${camPhp(B.liq0 + arrearsTotal())}</b>${B.wiNow ? `<span class="sub">incl. ${camPhp(B.wiNow)} what-if</span>` : ""}</div>
       <div><span class="eyebrow">${done ? "Still to pay" : "You'd repay"}</span><b class="num">${loansTotal ? camPhp(loansTotal) : "—"}</b>${!done && loansTotal ? `<span class="sub">${camPhp(loansTotal - sumAmt)} interest</span>` : ""}</div>
       <div><span class="eyebrow">Least you'd have</span><b class="num ${R.min < 0 ? "bad" : ""}">${camPhp(R.min)}</b><span class="sub">on ${nice(camWhen(R.minDay))}</span></div>
     </div></div>`;
@@ -383,11 +390,22 @@ function renderCash(){
     }).join("") + `<p class="sub camnote" style="padding-top:12px">Mark each payment paid on the Loans tab. The cash you borrowed went straight to the seller, so your wallet balances here are unchanged.</p>`;
   }
 
-  // what-ifs: laid over the charts and tables only; the answer above and the best mix stay on the real numbers
-  const WI = wiActive(), scen = WI.length > 0, WIshow = scen && wiOf().show;
-  const B2 = scen ? camBaseWith(B, WI) : B, R2 = scen ? cashWalk(B2, evs, ownNow, d0, arrAt, arrAmt) : R;
-  whatifRender($("#cashWhatif"), {real:R, scen:R2, cushion:cs.cushion, any:scen});
-  cashTables(cs, WIshow ? B2 : B, WIshow ? R2 : R, evs, ownNow, d0, W, e, A, done, WIshow ? WI : null);
+  // what-ifs: with "plan around these" on they are already in the baseline (so the mix can borrow less);
+  // either way the card shows what they change, and the charts and weeks show them whenever they count or are switched on
+  const B2 = scen ? (planOn ? B : camBaseWith(Breal, WI)) : Breal, R2 = scen ? cashWalk(B2, evs, ownNow, d0, arrAt, arrAmt) : R;
+  const Rreal = scen ? cashWalk(Breal, evs, ownNow, d0, arrAt, arrAmt) : R;
+  let extra = "";
+  if(planOn && !done && sumAmt){
+    const sg = cashSigOf(cs, Breal, arrAt, arrAmt);
+    if(sg !== cashRealSig){ cashRealSig = sg; cashRealRes = cashSolve(cs, Breal, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt}); }
+    const rb = cashRealRes && cashRealRes.best;
+    if(rb){ const rs = rb.parts.reduce((t, p) => t + p.amt, 0), mine = live && cashBestRes && cashBestRes.best ? cashBestRes.best : null;
+      extra = !cashRealRes.safe ? "Without them no mix would keep you above " + camPhp(cs.cushion) + "."
+        : mine && rs > sumAmt + 49 ? `Without them the best mix would borrow <b>${camPhp(rs)}</b>, <b>${camPhp(rs - sumAmt)} more</b>, and cost ${camPhp(rb.interest)} in interest.` : ""; }
+  }
+  whatifRender($("#cashWhatif"), {real:Rreal, scen:R2, cushion:cs.cushion, any:scen, plan:planOn, extra});
+  const WIshow = scen && (planOn || wiOf().show);
+  cashTables(cs, WIshow ? B2 : B, WIshow ? R2 : R, evs, ownNow, d0, W, e, A, done, WIshow ? WI : null, planOn);
   cashCompare(cs, B, arrAt, arrAmt, W, done);
   cashQuotesCard(cs);
 }
@@ -397,14 +415,14 @@ let cashMsg = "";
 function walletBar(cs){
   const off = (S.cash && S.cash.wallets) || {};
   const list = S.accounts.filter(a => a.bal > 0 || off[a.id] === false);
-  if(!list.length) return `<div class="walletbar"><span class="sub">None of your wallets hold anything to add.</span></div>`;
+  if(!list.length && !(cs.wiIn > 0)) return `<div class="walletbar"><span class="sub">None of your wallets hold anything to add.</span></div>`;
   return `<div class="walletbar"><span class="eyebrow">Money I could add from my wallets</span>
-    <div class="wchips" role="group" aria-label="Wallets I could add money from">${list.map(a => `<button type="button" class="wchip" data-cash-wallet="${a.id}" aria-pressed="${off[a.id] !== false}">${esc(a.name)} <b class="num">${camPhp(a.bal)}</b></button>`).join("")}</div>
-    <span class="sub">Up to <b class="num">${camPhp(cs.ownMax)}</b> from the ones switched on${cs.ownCap != null ? `, capped at ${camPhp(cs.ownCap)}` : ""}. The best mix uses it only where it saves interest and keeps you above ${camPhp(cs.cushion)}.</span></div>`;
+    <div class="wchips" role="group" aria-label="Wallets I could add money from">${list.map(a => `<button type="button" class="wchip" data-cash-wallet="${a.id}" aria-pressed="${off[a.id] !== false}">${esc(a.name)} <b class="num">${camPhp(a.bal)}</b></button>`).join("")}${cs.wiIn > 0 ? `<span class="wchip wi">What-if money <b class="num">+${camPhp(cs.wiIn)}</b></span>` : ""}</div>
+    <span class="sub">Up to <b class="num">${camPhp(cs.ownMax)}</b> from the ones switched on${cs.wiIn > 0 ? " and your what-if money" : ""}${cs.ownCap != null ? `, capped at ${camPhp(cs.ownCap)}` : ""}. The best mix uses it only where it saves interest and keeps you above ${camPhp(cs.cushion)}.</span></div>`;
 }
 
 // the chart, the weeks and the months, the same way the BillEase plan draws them
-function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi){
+function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi, planOn){
   const lastEv = evs.length ? evs[evs.length - 1].day : 0;
   let lastLoan = 0; if(done) cs.loanIds.forEach(id => unpaid(loan(id)).forEach(i => { lastLoan = Math.max(lastLoan, daysTo(i.due)); }));
   const lastOff = Math.max(lastEv, lastLoan, d0);
@@ -454,12 +472,12 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi){
   const wrow = r => `<details class="wkw ${r.w === 0 ? "now" : ""}"><summary><span class="chev">&rsaquo;</span>
       <span class="wkt"><b>${r.label.title}</b><span class="sub">${r.label.tag}${r.lines.length ? ` · ${r.lines.length} line${r.lines.length > 1 ? "s" : ""}` : ""}</span></span>
       <span class="wkn"><span class="bal num ${r.end < 0 ? "bad" : ""}">${camPhp(r.end)}</span><span class="sub">left at week end</span></span></summary>
-    <div class="wkb"><div class="wkl sum"><span class="d"></span><span class="t">${r.w === 0 ? "In your wallets today" : "Left from last week"}</span><span class="m num">${camPhp(r.open)}</span></div>
+    <div class="wkb"><div class="wkl sum"><span class="d"></span><span class="t">${r.w === 0 ? "In your wallets today" + (B.wiNow ? ` (including ${camPhp(B.wiNow)} of what-if money)` : "") : "Left from last week"}</span><span class="m num">${camPhp(r.open)}</span></div>
       ${r.lines.map(x => `<div class="wkl ${x.kind === "in" ? "inc" : ""}"><span class="d">${x.day ? dShort(x.day) : ""}</span><span class="t">${esc(x.text)}</span>
         <span class="m num">${x.amt < 0 ? "−" : "+"}${money(Math.abs(x.amt))}</span><span class="r num ${x.left < 0 ? "bad" : ""}">${camPhp(x.left)}</span></div>`).join("") || `<div class="empty" style="padding:12px 0 4px">Nothing due this week.</div>`}
       <div class="wkl sum"><span class="d"></span><span class="t">Left at end of week</span><span class="m num ${r.end < 0 ? "bad" : ""}"><b>${camPhp(r.end)}</b></span></div></div></details>`;
   const SH = 12, rest = wk.slice(SH);
-  $("#cashWeeks").innerHTML = `<div class="camread">${wi ? wiNote(wi) : ""}<p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week, the new loans included, has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
+  $("#cashWeeks").innerHTML = `<div class="camread">${wi ? wiNote(wi, planOn) : ""}<p><b>How to read this.</b> Each week runs from your allowance day to the day before the next one. <b>Left at week end</b> is the money in all your wallets once that week's allowance has come in and every payment due that week, the new loans included, has been taken off. Tap a week to see each line and what is left after it.</p></div>` +
     wk.slice(0, SH).map(wrow).join("") +
     (rest.length ? `<details class="fold"><summary class="foldhead"><span class="chev">&rsaquo;</span><span class="grow">${rest.length} more weeks, to ${rest[rest.length - 1].label.end}</span></summary>${rest.map(wrow).join("")}</details>` : "") +
     `<p class="sub camnote">It starts from ${camPhp(B.liq0 + arrearsTotal())} in your wallets today${arrearsTotal() > 0 ? `, less ${camPhp(arrearsTotal())} overdue` : ""}${own > 0 ? `, less ${camPhp(own)} of your own money on ${cashDn(addDays(today(), d0))}` : ""}. Money people owe you only counts from the week you pick.</p>`;

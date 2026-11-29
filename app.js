@@ -1350,9 +1350,16 @@ function demo(){
     ok(B.inn[3] === 0 && B.oth[5] === 0 && camBase("").oth[5] === 0, "the real baseline is untouched");
     ok(B2.who[3][0].a === -500 && B2.who[5][0].a === 200 && /^What if/.test(B2.who[5][0].n), "each what-if is named so the weeks can show it");
     ok(camSim(B2, 0, 0, [], true).end[6] === 1300 && camSim(B, 0, 0, [], true).end[6] === 1000, "the scenario moves the balance, the real baseline does not", camSim(B2, 0, 0, [], true).end[6]);
+    ok(wiPlanOn() && wiPlanBase(B) !== B && wiPlanBase(B).inn[3] === 500, "by default the what-ifs are planned around");
+    S.whatif = {...S.whatif, plan:false};
+    ok(!wiPlanOn() && wiPlanBase(B) === B, "switched off, the plan stays on the real baseline");
+    S.whatif = {...S.whatif, plan:true};
+    const Bn = camBaseWith(B, [{id:"n", label:"Now", amt:700, date:today(), rep:"once", count:1, on:true}]);
+    ok(Bn.liq0 === B.liq0 + 700 && Bn.inn[0] === 0 && Bn.wiNow === 700, "money that drops in today is part of the starting balance");
+    ok(wiInHand(0) === 0 && wiInHand(3) === 500 && wiInHand(30) === 500, "what-if money counts towards the camera only once it is in hand", [wiInHand(0), wiInHand(3)]);
     const real = cashSolve(cashOf(), B, {d0:0, step:1000, ownMax:0, refine:false, arrAt:-1, arrAmt:0});
     const scen = cashSolve(cashOf(), B2, {d0:0, step:1000, ownMax:0, refine:false, arrAt:-1, arrAmt:0});
-    ok(real.best && scen.best, "the best mix can be searched on either baseline; the page only ever passes it the real one");
+    ok(real.best && scen.best, "the best mix can be searched on the real baseline or the one with what-ifs");
     S = S0;
   }
   // --- cash loans for a second-hand camera: quotes from the lenders' apps ---
