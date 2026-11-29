@@ -308,6 +308,7 @@ function migrate(s){
     if((s.allowance.lastAdded || "") < latest) s.allowance.lastAdded = latest;
   }
   s.camera = s.camera && typeof s.camera === "object" && !Array.isArray(s.camera) ? {...s.camera} : null;
+  s.cash = s.cash && typeof s.cash === "object" && !Array.isArray(s.cash) ? {...s.cash} : null;
   s.v = DATA_V;
   return s;
 }

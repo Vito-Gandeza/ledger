@@ -1312,6 +1312,31 @@ function demo(){
     ok(old.allowance.auto===true && old.allowance.lastAdded===today(), "an allowance saved before auto existed becomes automatic from the next one", old.allowance);
     ok(migrate(old).allowance.auto===true && migrate({accounts:[],loans:[],allowance:{...old.allowance,auto:false}}).allowance.auto===false, "an explicit choice survives a reload");
   }
+  // --- cash loans for a second-hand camera: quotes from the lenders' apps ---
+  {
+    const cs = cashOf();
+    [["lazada",15000,12,1801.25],["lazada",15000,9,2296.67],["lazada",15000,6,3242.5],["atome",20100,9,3218.26],["atome",25000,9,4002.78],
+     ["atome",15000,6,3400],["atome",10000,3,3993.34],["billease",9800,6,503],["billease",9800,5,588],["billease",9800,4,715]]
+      .forEach(([k,a,m,want]) => ok(cashPay(cs,k,a,m)===want, `a quote reproduces itself: ${k} ${a} over ${m} months`, cashPay(cs,k,a,m)));
+    ok(cashPay(cs,"lazada",10000,12)===1200.83, "an amount nobody quoted is scaled from the quote", cashPay(cs,"lazada",10000,12));
+    ok(cashValid(cs,"atome",9,20000)===false && cashValid(cs,"atome",9,20100)===true && cashValid(cs,"atome",6,20100)===false && cashValid(cs,"atome",6,20000)===true, "Atome offers 9 months only above 20,000");
+    const S0 = S;
+    S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], camera:null, cash:null,
+      accounts:[{id:"m",parent:null,name:"Main",kind:"gotyme",bal:12600,loanId:""}],
+      allowance:{weekday:new Date().getDay(), amount:2000, lastAdded:today(), auto:true}};
+    const rich = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:0, refine:true, arrAt:-1, arrAmt:0});
+    const mixTxt = rich.best.parts.map(p => p.k+":"+p.amt+"/"+p.term).sort().join(" ");
+    ok(rich.safe && mixTxt === "atome:20200/9 billease:9800/4 lazada:15000/6", "with money to spare the cheapest mix takes each lender's cheapest term", mixTxt);
+    ok(Math.round(rich.best.interest) === 15003 && rich.best.own === 0, "and costs PHP 15,003 of interest", rich.best.interest);
+    S.accounts[0].bal = 1000; S.allowance.amount = 800;
+    const poor = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:0, refine:true, arrAt:-1, arrAmt:0});
+    ok(poor.safe === false && poor.best.min < 0, "with too little money no mix is safe, and the closest one is reported", poor.best && poor.best.min);
+    const late = cashSolve(cashOf(), camBase(""), {d0:7, step:500, ownMax:0, refine:true, arrAt:-1, arrAmt:0});
+    ok(late.best.min > poor.best.min, "waiting a week lets an allowance land first", [late.best.min, poor.best.min]);
+    const dsNow = cashDays(cashOf(), "billease", 4, 0), dsWait = cashDays(cashOf(), "billease", 4, 7);
+    ok(dsNow[0] === 7 && dsNow.length === 16 && dsWait[0] === 14, "BillEase pays weekly from a week after the cash arrives");
+    S = S0;
+  }
   // --- the camera plan walks the days: a dip between two paydays is found ---
   {
     S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], camera:null, accounts:[
