@@ -14,7 +14,7 @@ const CASH_KEYS = ["lazada", "atome", "billease"];
 let cashQid = 0;
 const cashQ = (lender, amount, term, pay) => ({id:"q" + (++cashQid), lender, amount, term, pay});
 const CASH_DEF = {
-  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownCap:null, wallets:{}, delay:0, cushion:0,
+  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownCap:null, wallets:{}, custom:false, delay:0, cushion:0,
   lenders:{
     lazada:{name:"Lazada", per:"month", on:true, max:15000, ranges:{}},
     // Atome only offers 9 months above PHP 20,000, and 6 months up to it; the 30,000 ceiling is a guess
@@ -53,6 +53,7 @@ function cashOf(){
   c.ownMax = Math.max(0, Math.floor(Math.min(c.pool, c.ownCap == null ? Infinity : c.ownCap) / 100) * 100);
   c.cushion = Math.max(0, r2(c.cushion));
   c.delay = [0, 1, 2, 3, 4].includes(+c.delay) ? +c.delay : 0;
+  c.custom = !!s.custom;
   c.loanIds = (Array.isArray(c.loanIds) ? c.loanIds : []).filter(id => loan(id));
   c.committed = !!c.committed && c.loanIds.length > 0;
   c.item = String(c.item || "").trim() || CASH_DEF.item;
@@ -64,7 +65,12 @@ function cashSet(patch, soft){
   if(soft){ renderCash(); clearTimeout(cashT); cashT = setTimeout(() => { save(); renderSyncBtn(); queuePush(); pushHistory(); }, 350); }
   else render();
 }
-const cashSetMix = (k, patch, soft) => cashSet({mix:{...cashOf().mix, [k]:{...cashOf().mix[k], ...patch}}}, soft);
+// Until you change an amount or a term yourself the mix on screen IS the best one, worked out live from the
+// limits, the wallets, the cushion and the day the cash arrives. Editing makes it yours; one tap goes back.
+let cashMixNow = null, cashBestSig = "", cashBestRes = null, cashWaitText = "";
+const cashSetMix = (k, patch, soft) => { const base = cashMixNow || cashOf().mix; cashSet({custom:true, mix:{...base, [k]:{...base[k], ...patch}}}, soft); };
+const cashSigOf = (cs, B, arrAt, arrAmt) => JSON.stringify([cs.target, cs.cushion, cs.ownMax, cs.delay, cs.quotes, cs.lenders, B.liq0,
+  B.inn.reduce((s, v) => s + v, 0), B.oth.reduce((s, v) => s + v, 0), B.cam.reduce((s, v) => s + v, 0), arrAt, arrAmt]);
 
 // ---------- what a quote means ----------
 const cashN = (cs, k, term) => cs.lenders[k].per === "week" ? term * 4 : term;
@@ -215,7 +221,7 @@ function cashWalk(B, evs, own, d0, arrAt, arrAmt){
 
 // ---------- drawing ----------
 const cashDn = d => new Date(d + "T00:00:00").toLocaleDateString("en-PH", {weekday:"short", month:"short", day:"numeric"});
-let cashSig = "", cashTok = 0, cashAuto = false, cashTermsSig = "";
+let cashSig = "", cashTok = 0, cashTermsSig = "";
 
 function cashBuildMix(){
   const el = $("#cashMix"); if(!el || el.dataset.built) return;
@@ -267,11 +273,23 @@ function renderCash(){
   if(!A) banner.push(`<div class="cashnote"><div><b>No weekly allowance is set.</b> Without one nothing below counts any income.</div><button class="btn mini" data-cam-allow>Set it up</button></div>`);
   $("#cashBanner").innerHTML = banner.join("");
 
+  // -- which mix is on screen: the best one, unless it has been changed by hand
+  const live = !cs.custom && !done;
+  const sigNow = cashSigOf(cs, B, arrAt, arrAmt);
+  if(live && sigNow !== cashBestSig){ cashBestSig = sigNow; cashWaitText = ""; cashBestRes = cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt}); }
+  let mixNow = cs.mix;
+  if(live && cashBestRes && cashBestRes.best){
+    mixNow = {}; for(const k of CASH_KEYS) mixNow[k] = {amt:0, term:cs.mix[k].term};
+    for(const p of cashBestRes.best.parts) mixNow[p.k] = {amt:p.amt, term:p.term};
+  }
+  cashMixNow = mixNow;
+  $("#cashMixNote").textContent = done ? "" : live ? "The best mix. Change anything to make it your own." : "Your own mix";
+
   // -- the mix editor
-  const sumAmt = CASH_KEYS.reduce((s, k) => s + (cs.lenders[k].on ? cs.mix[k].amt : 0), 0);
+  const sumAmt = CASH_KEYS.reduce((s, k) => s + (cs.lenders[k].on ? mixNow[k].amt : 0), 0);
   const termsSig = JSON.stringify(CASH_KEYS.map(k => cashTerms(cs, k)));
   CASH_KEYS.forEach(k => {
-    const L = cs.lenders[k], m = cs.mix[k], terms = cashTerms(cs, k);
+    const L = cs.lenders[k], m = mixNow[k], terms = cashTerms(cs, k);
     $("#lname-" + k).textContent = L.name;
     document.querySelector(`[data-on="${k}"]`).checked = L.on;
     const amtEl = $("#amt-" + k), rg = $("#rng-" + k);
@@ -302,8 +320,8 @@ function renderCash(){
   $("#cashSecMix").hidden = done;
 
   // -- the walk
-  const evs = done ? [] : cashEvents(cs, cs.mix, d0);
-  const anyBad = !done && CASH_KEYS.some(k => cs.lenders[k].on && cs.mix[k].amt > 0 && !cashValid(cs, k, cs.mix[k].term, cs.mix[k].amt));
+  const evs = done ? [] : cashEvents(cs, mixNow, d0);
+  const anyBad = !done && CASH_KEYS.some(k => cs.lenders[k].on && mixNow[k].amt > 0 && !cashValid(cs, k, mixNow[k].term, mixNow[k].amt));
   const ownNow = done ? 0 : own;
   const R = cashWalk(B, evs, ownNow, d0, arrAt, arrAmt);
   const ok = R.min >= cs.cushion;
@@ -317,26 +335,34 @@ function renderCash(){
       : `The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}. Keep about ${camPhp(cs.cushion - R.min)} more in your wallets before then.`;
     pill = ok ? ["on", "On track"] : [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
   } else if(!sumAmt){
-    head = "Choose how much to borrow."; sub = "Set an amount for each lender, or let me find the cheapest mix that keeps your money above your cushion."; pill = ["warn", "Nothing chosen"];
+    head = "No lender to borrow from."; sub = "Switch on at least one lender that has a quote, or set an amount for one below."; pill = ["warn", "Nothing chosen"];
   } else if(anyBad){
     head = "Check the amounts."; sub = "One of the loans is outside what that lender offers for the months chosen."; pill = ["warn", "Check amounts"];
   } else if(ok){
-    head = `You can fund it and stay above ${camPhp(cs.cushion)}.`;
+    head = live ? `The best mix keeps you above ${camPhp(cs.cushion)}.` : `Your mix keeps you above ${camPhp(cs.cushion)}.`;
     sub = `${camPhp(sumAmt)} borrowed${own > 0 ? ` and ${camPhp(own)} from your wallets` : ""}. You'd repay ${money(loansTotal)}, ${money(loansTotal - sumAmt)} of it interest. The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}.`;
     pill = ["on", "Safe"];
   } else {
-    head = R.min < 0 ? `You'd run short around ${nice(camWhen(R.minDay))}.` : `You'd dip under your ${camPhp(cs.cushion)} cushion.`;
-    sub = `The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}. Try "Find the best mix", add some of your own money, or wait a week or two below.`;
+    head = live ? `No mix keeps you above ${camPhp(cs.cushion)} ${cs.delay ? "then" : "today"}.` : (R.min < 0 ? `You'd run short around ${nice(camWhen(R.minDay))}.` : `You'd dip under your ${camPhp(cs.cushion)} cushion.`);
+    sub = `${live ? "The closest one is below. " : ""}The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}.${live ? "" : " The best mix may do better."} <span id="cashWaitHint">${cashWaitText}</span>`;
     pill = [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
   }
+  // the loans, spelled out where the answer is
+  const mixRows = CASH_KEYS.filter(k => cs.lenders[k].on && mixNow[k].amt > 0 && cashValid(cs, k, mixNow[k].term, mixNow[k].amt)).map(k => {
+    const L = cs.lenders[k], m = mixNow[k], pm = cashPay(cs, k, m.amt, m.term);
+    return `<div class="mixrow"><b>${L.name}</b><span class="num">${camPhp(m.amt)}</span><span>${m.term} months</span><span class="num">${money(pm)} ${L.per === "week" ? "a week" : "a month"}</span></div>`;
+  });
+  if(own > 0) mixRows.push(`<div class="mixrow own"><b>My wallets</b><span class="num">${camPhp(own)}</span><span></span><span class="dim">no interest</span></div>`);
+  const mixHTML = done || !sumAmt ? "" : `<div class="mixlist"><div class="eyebrow">${live ? "Best mix for your limits" : "Your own mix"}</div>${mixRows.join("")}</div>`;
   $("#cashVerdict").innerHTML = `<div class="verdict">
     <div class="vmain">
       <div class="eyebrow">${esc(cs.item)} · ${camPhp(cs.target)} in cash ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
       <h2 class="vhead">${head}</h2>
       <p class="sub vsub">${sub}${cashMsg ? ` <b>${cashMsg}</b>` : ""}</p>
+      ${mixHTML}
       <div class="acts"><span class="pill ${pill[0]}">${pill[1]}</span>
         ${done ? `<button class="btn ghost bad" data-cash-remove>Remove these loans</button>`
-               : `<button class="btn ${ok && sumAmt ? "" : "primary"}" data-cash-best>Find the best mix</button>
+               : `${cs.custom ? `<button class="btn primary" data-cash-best>Back to the best mix</button>` : ""}
                   <button class="btn ${ok && sumAmt && !anyBad ? "primary" : ""}" data-cash-commit ${sumAmt && !anyBad ? "" : "disabled"}>Add these loans to my ledger</button>`}</div>
       ${done ? "" : walletBar(cs)}
     </div>
@@ -360,7 +386,6 @@ function renderCash(){
   cashTables(cs, B, R, evs, ownNow, d0, W, e, A, done);
   cashCompare(cs, B, arrAt, arrAmt, W, done);
   cashQuotesCard(cs);
-  if(!cashAuto && !done && !sumAmt && cs.target > 0){ cashAuto = true; setTimeout(() => cashBest(true), 0); }
 }
 let cashMsg = "";
 
@@ -462,7 +487,7 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
   const wEl = $("#cashWhen"), oEl = $("#cashOwn");
   if(done){ wEl.innerHTML = oEl.innerHTML = `<div class="empty">The loans are already in your ledger.</div>`; $("#cashSecWhen").hidden = $("#cashSecOwn").hidden = true; return; }
   $("#cashSecWhen").hidden = $("#cashSecOwn").hidden = false;
-  const sig = JSON.stringify([cs.target, cs.cushion, cs.ownMax, cs.delay, cs.quotes, cs.lenders, B.liq0, B.inn.reduce((s, v) => s + v, 0), B.oth.reduce((s, v) => s + v, 0), B.cam.reduce((s, v) => s + v, 0), arrAt, arrAmt]);
+  const sig = cashSigOf(cs, B, arrAt, arrAmt);
   if(sig === cashSig) return;
   cashSig = sig; const tok = ++cashTok;
   wEl.innerHTML = oEl.innerHTML = `<div class="empty">Working it out…</div>`;
@@ -473,11 +498,14 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
       ? `<span class="ok">Safe</span> · interest <b class="num">${camPhp(r.best.interest)}</b> · least ${camPhp(r.best.min)}${extra || ""}`
       : `<span class="bad">Short ${camPhp(cs.cushion - r.best.min)}</span> at the best · least ${camPhp(r.best.min)}`;
     // waiting
-    let w = `<div class="cmprows">`;
+    let w = `<div class="cmprows">`, firstSafe = -1;
     for(let d = 0; d <= 4; d++){
       const r = solve(d, cs.ownMax);
+      if(firstSafe < 0 && r && r.safe) firstSafe = d;
       w += `<button type="button" class="cmprow ${d === cs.delay ? "on" : ""}" data-cash-delay="${d}" aria-pressed="${d === cs.delay}"><span class="cl"><b>${d === 0 ? "Today" : `In ${d} week${d > 1 ? "s" : ""}`}</b><span class="sub">${cashDn(addDays(today(), d * 7))}</span></span><span class="cr">${rowOf(r)}</span></button>`;
     }
+    cashWaitText = firstSafe > cs.delay ? `Taking the loans ${firstSafe === 0 ? "today" : "in " + firstSafe + " week" + (firstSafe > 1 ? "s" : "")} would make a safe mix possible: see "What if I wait?".` : "";
+    const hint = $("#cashWaitHint"); if(hint) hint.textContent = cashWaitText;
     wEl.innerHTML = w + `</div><p class="sub camnote" style="padding-top:12px">The cheapest mix that keeps you above ${camPhp(cs.cushion)} for each day you could take the loans. Tap one to see its weeks above.</p>`;
     if(tok !== cashTok) return;
     // own money
@@ -506,18 +534,7 @@ function cashQuotesCard(cs){
 }
 
 // ---------- doing things ----------
-function cashBest(silent){
-  const cs = cashOf(), B = camBase(""), cam = camOf(), W = owedToMeRaw(), e = cam.expect;
-  const r = cashSolve(cs, B, {d0:cs.delay * 7, step:500, ownMax:cs.ownMax, refine:true, arrAt:e > 0 ? 7 * e : -1, arrAmt:e > 0 ? W : 0});
-  if(!r || !r.best){ cashMsg = "No lender is set up with a quote."; return render(); }
-  const mix = {...cs.mix};
-  for(const k of CASH_KEYS) mix[k] = {...mix[k], amt:0};
-  for(const p of r.best.parts) mix[p.k] = {amt:p.amt, term:p.term};
-  cashMsg = r.safe ? `Picked the cheapest mix that stays above ${camPhp(cs.cushion)}${r.best.own > 0 ? `, using ${camPhp(r.best.own)} of your own money` : ""}.`
-    : `No mix keeps you above ${camPhp(cs.cushion)}. This one comes closest.`;
-  if(silent) cashMsg = "";
-  cashSet({mix});
-}
+function cashBest(){ cashMsg = ""; cashSet({custom:false}); }
 function askLimits(k){
   const cs = cashOf(), L = cs.lenders[k], terms = cashTerms(cs, k);
   const f = [{name:"on", label:"Use this lender", type:"select", value:L.on ? "1" : "0", options:[{v:"1", t:"Yes"}, {v:"0", t:"No, leave it out"}]},
@@ -549,9 +566,9 @@ function askQuote(k, q){
   });
 }
 function cashCommit(){
-  const cs = cashOf(), d0 = cs.delay * 7, ids = [];
+  const cs = cashOf(), d0 = cs.delay * 7, ids = [], mix = cashMixNow || cs.mix;
   for(const k of CASH_KEYS){
-    const m = cs.mix[k]; if(!cs.lenders[k].on || !(m.amt > 0) || !cashValid(cs, k, m.term, m.amt)) continue;
+    const m = mix[k]; if(!cs.lenders[k].on || !(m.amt > 0) || !cashValid(cs, k, m.term, m.amt)) continue;
     const L = cs.lenders[k], pm = cashPay(cs, k, m.amt, m.term), n = cashN(cs, k, m.term), start = addDays(today(), d0);
     const first = L.per === "week" ? addDays(start, 7) : addMonths(start, 1);
     const Ln = {id:uid(), provider:L.name, label:`${L.name} cash loan, ${cs.item}`, ref:"", freq:L.per === "week" ? "week" : "month", fromPerson:false, principal:m.amt, items:gen(first, n, L.per === "week" ? "week" : "month", pm)};
@@ -559,7 +576,7 @@ function cashCommit(){
     logIt(`Added ${L.name} cash loan ${camPhp(m.amt)}: ${camPhp(pm)} x ${n}`);
   }
   if(!ids.length) return;
-  cashMsg = ""; cashSet({committed:true, loanIds:ids});
+  cashMsg = ""; cashSet({committed:true, loanIds:ids, mix, custom:true});
 }
 
 // ---------- events ----------

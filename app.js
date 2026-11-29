@@ -726,6 +726,28 @@ $("#importFile").onchange = async e=>{
 };
 $("#resetBtn").onclick = ()=>{ if(confirm("Erase everything stored in this browser?")){ S = blank(); save(); render(); } };
 
+// ---------- size: a wide screen shows more at a smaller scale (the phone layout is left alone) ----------
+const ZOOMS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
+let zoomNow = (() => { try{ const v = parseFloat(localStorage.getItem("zoom")); return ZOOMS.includes(v) ? v : 0.85; }catch(e){ return 0.85; } })();
+const zoomQ = matchMedia("(min-width:900px)");
+function applyZoom(){
+  const on = zoomQ.matches && zoomNow !== 1, root = document.documentElement;
+  root.style.zoom = on ? String(zoomNow) : "";
+  // a smaller scale leaves room on the sides, so the page's width limit grows by the same factor
+  if(on) root.style.setProperty("--maxw", Math.round((innerWidth >= 1600 ? 1320 : innerWidth >= 1180 ? 1180 : 760) / zoomNow) + "px"); else root.style.removeProperty("--maxw");
+  const zv = $("#zoomVal"); if(zv) zv.textContent = Math.round(zoomNow * 100) + "%";
+}
+function stepZoom(d){
+  const i = Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoomNow) + d)); zoomNow = ZOOMS[i];
+  try{ localStorage.setItem("zoom", String(zoomNow)); }catch(e){}
+  applyZoom();
+}
+$("#zoomOut").onclick = () => stepZoom(-1);
+$("#zoomIn").onclick = () => stepZoom(1);
+zoomQ.addEventListener?.("change", applyZoom);
+addEventListener("resize", applyZoom);
+applyZoom();
+
 // ---------- tabs ----------
 // Five destinations, deep-linked as #/cards so Back walks through the tabs you visited.
 const TABS = {today:"Today", wallets:"Wallets", cards:"Cards", loans:"Loans", people:"People", camera:"Camera"};

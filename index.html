@@ -691,6 +691,18 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
   .lend{padding:16px}
 }
 
+.mixlist{display:grid; margin-top:14px; border-radius:var(--r-md); background:var(--sunk); padding:6px 14px 8px}
+.mixlist > .eyebrow{padding:8px 0 2px}
+.mixrow{display:grid; grid-template-columns:minmax(78px,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr); gap:4px 12px; padding:8px 0; border-top:1px solid var(--line-soft); font-size:15px; align-items:baseline}
+.mixrow:first-of-type{border-top:0}
+.mixrow span:last-child{text-align:right}
+@media (max-width:640px){ .mixrow{grid-template-columns:minmax(0,1fr) auto; } .mixrow span:nth-child(3){order:3; grid-column:1} .mixrow span:last-child{order:4; text-align:right} }
+.zoomrow{display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; color:var(--dim)}
+.zoomrow span{margin-right:auto}
+.zoomrow button{width:28px; height:28px; border-radius:50%; background:var(--fill); color:var(--fg); font-size:16px; line-height:1; display:grid; place-items:center}
+.zoomrow button:active{transform:scale(.92)}
+.zoomrow button:focus-visible{outline:2px solid var(--accent-hi); outline-offset:2px}
+.zoomrow b{min-width:38px; text-align:center; color:var(--fg); font-weight:500}
 .walletbar{display:grid; gap:8px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line-soft)}
 .wchips{display:flex; flex-wrap:wrap; gap:8px}
 .wchip{display:inline-flex; gap:8px; align-items:center; min-height:38px; padding:0 14px; border-radius:var(--pill); background:var(--fill); color:var(--fg); font-size:14px; transition:background .15s var(--ease), transform .12s var(--ease)}
@@ -738,6 +750,7 @@ body[data-state="ready"] #welcome{display:none}
   </nav>
   <div class="foot">
     <a href="invest/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-8"/><path d="M15 7h5v5"/></svg>Invest</a>
+    <div class="zoomrow"><span>Size</span><button type="button" id="zoomOut" aria-label="Make everything smaller">&minus;</button><b id="zoomVal" class="num"></b><button type="button" id="zoomIn" aria-label="Make everything bigger">+</button></div>
     <p class="note">Keys: 1&ndash;6 switch tabs, N starts something new, &#8984;Z or Ctrl+Z undoes.</p>
   </div>
 </aside>
@@ -1027,7 +1040,7 @@ body[data-state="ready"] #welcome{display:none}
         </fieldset></form>
       </section>
       <section id="cashSecMix">
-        <div class="shead"><h2>The mix</h2><span class="sub">Borrow from each lender</span></div>
+        <div class="shead"><h2>The mix</h2><span class="sub" id="cashMixNote"></span></div>
         <div class="card" id="cashMix"></div>
       </section>
       <section id="cashSecLoans" hidden>
