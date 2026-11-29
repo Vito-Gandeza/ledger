@@ -737,6 +737,7 @@ function setTab(t){
   document.title = t === "today" ? "Ledger" : `${TABS[t]} · Ledger`;
   document.querySelectorAll("#tabs a").forEach(a=>{ if(a.dataset.tab===t) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
   try{ localStorage.setItem("tab", t); }catch(e){}
+  if(t === "camera" && typeof renderCash === "function" && document.body.dataset.state === "ready") renderCash();
   if(moved) scrollTo(0, 0);
 }
 const tabFromHash = () => (location.hash.match(/^#\/(\w+)/) || [])[1];

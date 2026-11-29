@@ -229,6 +229,9 @@ function cashBuildMix(){
 
 function renderCash(){
   const root = $("#camCashWrap"); if(!root) return;
+  // Only worked out while the Camera tab is open (switching to it draws it), so other tabs stay quick
+  // and merely opening the app never starts a search or saves a suggestion.
+  if(document.body.dataset.tab !== "camera") return;
   const mode = (S.camera && S.camera.mode) || "cash";
   document.querySelectorAll('input[name="camMode"]').forEach(i => i.checked = i.value === mode);
   $("#camBillWrap").hidden = mode === "cash";
