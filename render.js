@@ -185,10 +185,9 @@ function renderAccounts(){
       const tint = k.brand || (L ? colorOf(L) : "var(--accent)");
       const note = k.loanId==="income" ? `<span class="pill">allowance pool</span>` : covText(k);
       return `<div class="row kid">
-        <div class="mvs">
-          <button class="iconbtn" data-mv="${k.id}:-1" aria-label="Move up" ${i===0?"disabled":""}>▲</button>
-          <button class="iconbtn" data-mv="${k.id}:1" aria-label="Move down" ${i===kids.length-1?"disabled":""}>▼</button>
-        </div>
+        <button class="grip" type="button" data-grip="${k.id}" data-par="${k.parent}" title="Drag to reorder"
+          aria-label="Reorder ${esc(k.name)}: drag it, or use the up and down arrow keys"><svg viewBox="0 0 10 16" aria-hidden="true">
+          <circle cx="3" cy="3" r="1.4"/><circle cx="7" cy="3" r="1.4"/><circle cx="3" cy="8" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="3" cy="13" r="1.4"/><circle cx="7" cy="13" r="1.4"/></svg></button>
         <span class="ico" style="background:color-mix(in srgb,${tint} 20%,transparent);color:${tint}">${
           k.logo ? brandMark(k,"") : esc(k.name.trim()[0] || "?").toUpperCase()}</span>
         <div class="grow"><div class="name">${esc(k.name)}</div><div class="sub">${note}</div>${covBar(k)}</div>
@@ -395,10 +394,11 @@ function renderPlan(){
             <span class="dot" style="background:${colorOf(loan(r.env.loanId))}"></span>
             <span class="grow" style="font-size:14px">${esc(r.env.name)}
               <span class="dim">has ${money(r.env.bal)}, needs ${money(r.need)}</span></span>
-            <span class="num${r.give<r.gap?" warn":""}">${money(r.give)}</span></div>`).join("")
-        // A to-do list, not a button: the money moves in your bank app, and the new
-        // balances are a tap away in Wallets.
-        + `<p class="sub" style="margin-top:12px">Move these in your bank app, then tap each balance in Wallets to update it.</p>`;
+            <span class="num${r.give<r.gap?" warn":""}">${money(r.give)}</span>
+            ${r.give>0?`<button class="btn mini" data-fund="${r.env.id}:${r.give}">Moved</button>`:""}</div>`).join("")
+        // The money itself moves in your bank app; "Moved" records both sides of it here.
+        + `<p class="sub" style="margin-top:12px">Move these in your bank app, then tap Moved so both balances here match.${
+            rows.filter(r=>r.give>0).length>1?` <button class="linkbtn" data-fund-all>Moved them all</button>`:""}</p>`;
       if(short>0) html += `<p class="bad" style="margin-top:12px">Short ${money(short)} — ${esc(srcs[0].name)} and the main wallet cannot cover every envelope.</p>`;
     }
     if(orphanNeed>0) html += `<p class="warn" style="margin-top:12px;font-size:13px">${money(orphanNeed)} due on loans with no envelope — pays straight from the main wallet.</p>`;

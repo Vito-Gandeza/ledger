@@ -402,17 +402,9 @@ function refund(it, what){
   delete it.paidFrom; delete it.paidAmt;
 }
 
-function reorder(id, dir){
-  const a = acc(id), sibs = kidsOf(a.parent);
-  const at = sibs.indexOf(a), to = at + dir;
-  if(to < 0 || to >= sibs.length) return;
-  const i = S.accounts.indexOf(a), j = S.accounts.indexOf(sibs[to]);
-  S.accounts[i] = sibs[to]; S.accounts[j] = a;
-  render();
-}
 
 document.body.addEventListener("click", e=>{
-  const t = e.target.closest("[data-bal],[data-edit-acc],[data-add-kid],[data-mv],[data-unpay],[data-edit-inst],[data-extend],[data-edit-pur],[data-pay-card],[data-unpay-card],[data-edit-card],[data-link],[data-allowance-claimed],[data-day],[data-edit-wish],[data-edit-owed],[data-owed-settle],[data-edit-person],[data-mark-paid],[data-mark-card],[data-edit-loan],[data-owed-unsettle],[data-share-owed],[data-edit-buy]");
+  const t = e.target.closest("[data-bal],[data-edit-acc],[data-add-kid],[data-unpay],[data-edit-inst],[data-extend],[data-edit-pur],[data-pay-card],[data-unpay-card],[data-edit-card],[data-link],[data-allowance-claimed],[data-day],[data-edit-wish],[data-edit-owed],[data-owed-settle],[data-edit-person],[data-mark-paid],[data-mark-card],[data-edit-loan],[data-owed-unsettle],[data-share-owed],[data-edit-buy]");
   if(!t) return;
   const pick = k => { const [id,i] = (t.dataset[k]||"").split(":"); return [loan(id), +i]; };
   const pickCard = k => { const [id,key] = (t.dataset[k]||"").split(":"); return [loan(id), key]; };
@@ -520,7 +512,6 @@ document.body.addEventListener("click", e=>{
       render(); });
   }
   if(t.dataset.addKid) addSection(t.dataset.addKid);
-  if(t.dataset.mv){ const [id,dir] = t.dataset.mv.split(":"); reorder(id, +dir); }
 
   if(t.dataset.editCard){
     const L = loan(t.dataset.editCard);
@@ -1460,6 +1451,22 @@ function demo(){
     ok(s.min === -100 && s.minDay === 0 && s.end[0] === 400, "a payment is taken before the allowance lands the same day, so the low is the honest one", [s.min, s.end[0]]);
   }
 
+  {
+    S = {v:DATA_V, log:[], loans:[], owed:[], people:[], buys:[], wish:[], accounts:[
+      {id:"m",parent:null,name:"Main",bal:1000,loanId:""}, {id:"a",parent:"m",name:"A",bal:0,loanId:""},
+      {id:"b",parent:"m",name:"B",bal:0,loanId:""}, {id:"c",parent:"m",name:"C",bal:0,loanId:""},
+      {id:"i",parent:"m",name:"Myself",bal:300,loanId:"income"}]};
+    const order = () => kidsOf("m").map(a=>a.id).join();
+    moveTo("a", 2); ok(order()==="b,c,a,i", "dragging a section down puts it where it was dropped", order());
+    moveTo("a", 0); ok(order()==="a,b,c,i", "and back to the top", order());
+    ok(!moveTo("a", 9) && order()==="a,b,c,i", "a drop past the end changes nothing");
+    ok(transfer("m","a",250) && acc("m").bal===750 && acc("a").bal===250, "moving money takes from one wallet and adds to the other");
+    ok(!transfer("a","a",5) && !transfer("m","a",0), "no move to the same wallet or of nothing");
+    const got = fundEnv(acc("b"), 500, [acc("i"), acc("m")]);
+    ok(got===500 && acc("i").bal===0 && acc("m").bal===550 && acc("b").bal===500, "a top-up empties Myself first, then the main wallet", [acc("i").bal, acc("m").bal]);
+    ok(fundEnv(acc("c"), 9999, [acc("i")])===0 && acc("c").bal===0, "a top-up never takes a source below zero");
+    ok(calc("1200+350")===1550 && calc("₱1,000 x 3")===3000 && calc("10000/3")===3333.33 && calc("abc")===null && calc("")==="", "money fields do sums");
+  }
   ok(r2(0.1+0.2)===0.3, "rounding");
   S = save0; undoStack = []; suppressHistory = false;
 }

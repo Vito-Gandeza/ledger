@@ -50,15 +50,7 @@ function sheetConfirm(msg, ok = "OK", danger = true){
 }
 
 // ---------- money fields that do sums ----------
-// Type 1200+350, 3*450 or 10000/3 and the field works it out. Only digits, the four operators,
-// brackets and a decimal point get through the filter, so the expression can be nothing else.
-function calc(raw){
-  const s = String(raw ?? "").replace(/[₱,\s]/g, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
-  if(s === "") return "";
-  if(!/^[\d.+\-*/()]+$/.test(s)) return null;
-  try{ const v = Function(`"use strict";return (${s})`)(); return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; }
-  catch(e){ return null; }
-}
+// calc() is in data.js.
 const isSum = v => /\d\s*[-+*/x×÷]\s*[\d(]/.test(String(v).replace(/^-/, ""));
 function calcCheck(inp){
   const v = calc(inp.value), out = inp.parentElement.querySelector(".calcout");
@@ -108,6 +100,7 @@ function palIndex(){
   out.push({g:"Do", t:"Undo the last change", s:"Ctrl+Z", run:() => { if(!$("#undoBtn").disabled) undo(); }});
   out.push({g:"Do", t:window.sfx?.on ? "Turn sounds off" : "Turn sounds on", s:"", run:() => $("#soundBtn")?.click()});
   out.push({g:"Do", t:"Sync settings", s:"", run:() => $("#syncBtn")?.click()});
+  out.push({g:"Do", t:"Keyboard shortcuts", s:"?", run:() => showKeys()});
   for(const a of S.accounts) out.push({g:"Wallets", t:a.name, s:kid(a), m:a.bal + S.accounts.filter(c => c.parent === a.id).reduce((s, c) => s + c.bal, 0), sel:`[data-edit-acc="${a.id}"]`});
   for(const L of S.loans){
     const left = r2(unpaid(L).reduce((s, i) => s + i.amount, 0));
@@ -177,3 +170,143 @@ addEventListener("keydown", e => {
   if(k === "/" && !e.target.closest?.("input, textarea, select, [contenteditable]") && !document.querySelector("dialog[open]")){ e.preventDefault(); openPal(); }
 });
 $("#searchBtn")?.addEventListener("click", openPal);
+
+// ---------- move money between your own wallets ----------
+function askMove(fromId = "", toId = ""){
+  if(S.accounts.length < 2) return alert("Add a second wallet or section first.");
+  const opts = S.accounts.map(a => ({v:a.id, t:`${a.parent ? "   " : ""}${a.name} (${money(a.bal)})`}));
+  const main = mainAcc()?.id || S.accounts[0].id;
+  ask("Move money", Object.assign([
+    {name:"from", label:"From", type:"select", value:fromId || main, options:opts},
+    {name:"to", label:"To", type:"select", value:toId || S.accounts.find(a => a.id !== (fromId || main))?.id, options:opts},
+    {name:"amt", label:"Amount", type:"number", required:1}],
+    {hint:"For money you moved in your bank or e-wallet app: both balances change here at once."}),
+    (v, d) => {
+      if(v !== "ok") return;
+      const amt = r2(d.amt);
+      if(d.from === d.to) return alert("Pick two different wallets.");
+      if(!transfer(d.from, d.to, amt)) return alert("Enter an amount above zero.");
+      logIt(`Moved ${money(amt)} from ${acc(d.from).name} to ${acc(d.to).name}`); render();
+    });
+}
+$("#moveMoney")?.addEventListener("click", () => askMove());
+
+// "Moved" on a top-up in Fund the envelopes: the envelope gains it, Myself (then the main wallet) loses it.
+document.body.addEventListener("click", e => {
+  const one = e.target.closest("[data-fund]"), all = e.target.closest("[data-fund-all]");
+  if(!one && !all) return;
+  const {rows, srcs} = fundingPlan(horizon());
+  const todo = one ? rows.filter(r => r.env.id === one.dataset.fund.split(":")[0]) : rows.filter(r => r.give > 0);
+  let moved = 0;
+  for(const r of todo) moved = r2(moved + fundEnv(r.env, r.give, srcs));
+  if(!moved) return alert(`${srcs[0]?.name || "Your wallets"} has nothing left to move.`);
+  logIt(todo.length === 1 ? `Moved ${money(moved)} into ${todo[0].env.name}` : `Topped up ${todo.length} envelopes with ${money(moved)}`);
+  render();
+});
+
+// ---------- swipe a row: left does it (Paid, Settled, Moved), right edits ----------
+const SW_DONE = "[data-mark-paid],[data-mark-card],[data-owed-settle],[data-fund],[data-unpay],[data-unpay-card],[data-owed-unsettle]";
+const SW_EDIT = "[data-edit-inst],[data-edit-owed],[data-edit-acc],[data-edit-wish],[data-edit-buy],[data-edit-person],[data-edit-loan]";
+let sw = null, swEatClick = 0;
+const swLabel = b => b.matches("[data-mark-paid],[data-mark-card]") ? "Paid"
+  : b.matches("[data-unpay],[data-unpay-card],[data-owed-unsettle]") ? "Undo"
+  : (b.textContent.trim().split(/\s+/)[0] || "Done").replace(/^./, c => c.toUpperCase());
+document.addEventListener("pointerdown", e => {
+  if(e.pointerType === "mouse" || sw || e.target.closest("input, select, textarea, .grip, summary, .chartwrap, .camchartwrap")) return;
+  const row = e.target.closest(".inst, .row, .move, .cyc"); if(!row) return;
+  const L = row.querySelector(SW_DONE), R = row.querySelector(SW_EDIT);
+  if(!L && !R) return;
+  sw = {row, L, R, x0:e.clientX, y0:e.clientY, dx:0, on:false, armed:false, id:e.pointerId};
+}, {passive:true});
+addEventListener("pointermove", e => {
+  if(!sw || e.pointerId !== sw.id) return;
+  let dx = e.clientX - sw.x0; const dy = e.clientY - sw.y0, {row} = sw;
+  if(!sw.on){
+    if(Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ sw = null; return; }   // a scroll, not a swipe
+    if(Math.abs(dx) < 14) return;
+    sw.on = true; row.classList.remove("swback"); row.classList.add("swiping");
+  }
+  if((dx < 0 && !sw.L) || (dx > 0 && !sw.R)) dx = 0;
+  const W = row.offsetWidth, th = Math.min(120, W * 0.32);
+  if(Math.abs(dx) > th) dx = Math.sign(dx) * (th + (Math.abs(dx) - th) * 0.35);  // rubber band past the line
+  sw.dx = dx;
+  row.style.setProperty("--dx", dx + "px"); row.style.setProperty("--w", Math.abs(dx) + "px");
+  const b = dx < 0 ? sw.L : sw.R;
+  row.dataset.sw = b ? (dx < 0 ? swLabel(b) : "Edit") : "";
+  row.classList.toggle("swl", dx < 0); row.classList.toggle("swr", dx > 0);
+  row.classList.toggle("undo", !!b && dx < 0 && swLabel(b) === "Undo");
+  const armed = Math.abs(dx) >= th;
+  if(armed !== sw.armed){ sw.armed = armed; row.classList.toggle("armed", armed); if(armed) window.sfx?.play("tick"); }
+}, {passive:true});
+function swEnd(e, cancel){
+  if(!sw || e.pointerId !== sw.id) return;
+  const {row, on, armed, dx, L, R} = sw; sw = null;
+  if(!on) return;
+  swEatClick = performance.now();
+  row.classList.add("swback"); row.style.setProperty("--dx", "0px"); row.style.setProperty("--w", "0px");
+  setTimeout(() => row.classList.remove("swiping", "swback", "swl", "swr", "armed", "undo"), 420);
+  if(armed && !cancel) (dx < 0 ? L : R)?.click();
+}
+addEventListener("pointerup", e => swEnd(e, false));
+addEventListener("pointercancel", e => swEnd(e, true));
+// the tap that ends a swipe must not also press whatever was under the finger
+addEventListener("click", e => { if(e.isTrusted && performance.now() - swEatClick < 350){ swEatClick = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+
+// ---------- drag a wallet section by its grip to reorder (or arrow keys on the grip) ----------
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-grip]"); if(!g || e.button) return;
+  e.preventDefault();
+  const rows = [...document.querySelectorAll(`[data-grip][data-par="${g.dataset.par}"]`)].map(x => x.closest(".row"));
+  const me = g.closest(".row"), from = rows.indexOf(me);
+  const box = rows.map(r => { const b = r.getBoundingClientRect(); return {top:b.top, h:b.height}; });
+  const y0 = e.clientY, h = box[from].h;
+  let to = from, moved = false;
+  g.setPointerCapture(e.pointerId);
+  const mv = ev => {
+    const dy = ev.clientY - y0;
+    if(!moved){ if(Math.abs(dy) < 4) return; moved = true; me.classList.add("dragging"); document.body.classList.add("dragmode"); rows.forEach(r => r !== me && r.classList.add("shift")); }
+    const lo = box[0].top - box[from].top, hi = box[box.length - 1].top - box[from].top;
+    const y = Math.max(lo - 12, Math.min(hi + 12, dy));
+    me.style.transform = `translateY(${y}px)`;
+    const mid = box[from].top + y + h / 2;
+    let n = 0; rows.forEach((r, i) => { if(i !== from && box[i].top + box[i].h / 2 < mid) n++; });
+    if(n !== to){ to = n; window.sfx?.play("tick"); }
+    rows.forEach((r, i) => {
+      if(i === from) return;
+      r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : "";
+    });
+  };
+  const up = () => {
+    g.removeEventListener("pointermove", mv); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+    document.body.classList.remove("dragmode");
+    rows.forEach(r => { r.style.transform = ""; r.classList.remove("shift", "dragging"); });
+    if(moved && to !== from && moveTo(g.dataset.grip, to)){ logIt(`Moved ${acc(g.dataset.grip).name} in the list`); render(); }
+  };
+  g.addEventListener("pointermove", mv); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+});
+document.addEventListener("keydown", e => {
+  const g = e.target.closest?.("[data-grip]"); if(!g || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  const a = acc(g.dataset.grip), i = kidsOf(a.parent).indexOf(a);
+  if(moveTo(a.id, i + (e.key === "ArrowUp" ? -1 : 1))){
+    logIt(`Moved ${a.name} ${e.key === "ArrowUp" ? "up" : "down"}`); render();
+    setTimeout(() => document.querySelector(`[data-grip="${a.id}"]`)?.focus(), 60);
+  }
+});
+
+// ---------- every shortcut, on ? ----------
+function showKeys(){
+  const k = (keys, what) => `<span>${keys.map(x => `<kbd>${x}</kbd>`).join(" ")}</span><span>${what}</span>`;
+  info("Keyboard shortcuts", `<div class="keys">
+    ${k(["Ctrl K", "/"], "Search anything, or do something")}
+    ${k(["1", "–", "6"], "Switch tabs")}
+    ${k(["N"], "Start something new")}
+    ${k(["Ctrl Z"], "Undo the last change")}
+    ${k(["↑", "↓"], "On a section's grip: move it up or down")}
+    ${k(["Esc"], "Close a sheet or the search")}
+    ${k(["?"], "This list")}</div>
+    <p class="sub" style="margin-bottom:16px">On a phone: swipe a payment left to mark it paid, right to edit it. Hold a section's grip to drag it. Swipe a sheet down to close it. Any money field takes a sum, like 1200+350.</p>`);
+}
+addEventListener("keydown", e => {
+  if(e.key === "?" && !e.target.closest?.("input, textarea, select, [contenteditable]") && !document.querySelector("dialog[open]") && document.body.dataset.state === "ready"){ e.preventDefault(); showKeys(); }
+});

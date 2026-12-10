@@ -565,3 +565,44 @@ function fundingPlan(days){
     .reduce((s,L)=>s+dues(days,L).reduce((t,d)=>t+d.it.amount,0),0));
   return {rows, short, pool, orphanNeed, srcs};
 }
+
+// Puts a wallet section at position idx among its siblings (what dragging a row does).
+function moveTo(id, idx){
+  const a = acc(id); if(!a) return false;
+  const sibs = kidsOf(a.parent), from = sibs.indexOf(a);
+  if(from === idx || idx < 0 || idx >= sibs.length) return false;
+  S.accounts.splice(S.accounts.indexOf(a), 1);
+  const rest = sibs.filter(x => x !== a);
+  const at = idx >= rest.length ? S.accounts.indexOf(rest[rest.length - 1]) + 1 : S.accounts.indexOf(rest[idx]);
+  S.accounts.splice(at, 0, a);
+  return true;
+}
+// Money moved between two of your own wallets: one change, both balances, nothing lost or made.
+function transfer(fromId, toId, amt){
+  const f = acc(fromId), t = acc(toId);
+  if(!f || !t || f === t || !(amt > 0)) return false;
+  f.bal = r2(f.bal - amt); t.bal = r2(t.bal + amt);
+  return true;
+}
+// A top-up you made in your bank app: the envelope gains it and the sources lose it, in the
+// order the funding plan draws on them. Never takes a source below zero; returns what moved.
+function fundEnv(env, amt, srcs){
+  let left = r2(amt);
+  for(const s of srcs){
+    if(s === env || left <= 0) continue;
+    const take = r2(Math.min(left, Math.max(0, s.bal)));
+    s.bal = r2(s.bal - take); left = r2(left - take);
+  }
+  const got = r2(amt - left);
+  env.bal = r2(env.bal + got);
+  return got;
+}
+// Money fields do sums: 1200+350, 3*450, 10000/3. Only digits, the four operators, brackets and
+// a decimal point get through the filter, so the expression can be nothing else. null = not a number.
+function calc(raw){
+  const s = String(raw ?? "").replace(/[₱,\s]/g, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
+  if(s === "") return "";
+  if(!/^[\d.+\-*/()]+$/.test(s)) return null;
+  try{ const v = Function(`"use strict";return (${s})`)(); return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; }
+  catch(e){ return null; }
+}

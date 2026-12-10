@@ -26,6 +26,8 @@ const sfx = (() => {
     return ctx;
   };
   addEventListener("pointerdown", () => { gest = performance.now(); if(on) ensure(); }, true);
+  // a drag can outlast the window, so letting go counts as a fresh touch too
+  addEventListener("pointerup", () => { gest = performance.now(); }, true);
   addEventListener("keydown", () => { gest = performance.now(); }, true);
   const fresh = () => performance.now() - gest < 1500;
   function tone(f, at, dur, o = {}){
@@ -58,7 +60,7 @@ const sfx = (() => {
     last[name] = now;
     // a light tap under the finger too, where the phone supports it (Android; iPhone browsers don't)
     const buzz = {nav:6, tap:8, on:6, success:[8, 50, 12], remove:14, warn:[18, 40, 18]}[name];
-    if(buzz && navigator.vibrate) try{ navigator.vibrate(buzz); }catch(e){}
+    if(buzz && navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) try{ navigator.vibrate(buzz); }catch(e){}
     if(!ensure()) return;
     try{ SOUNDS[name](arg); }catch(e){}
   }
