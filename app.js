@@ -1420,6 +1420,16 @@ function demo(){
     S.cash = {minLoan:5000, lenders:{billease:{skip:[4, 5]}}};
     const lim = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:cashOf().ownMax, refine:true, arrAt:-1, arrAmt:0});
     ok(lim.best.parts.every(p => p.amt >= 5000) && lim.best.parts.every(p => p.k !== "billease" || p.term === 6), "the best mix keeps to the smallest loan and the terms allowed", lim.best.parts);
+    // safe to spend: the lowest balance from that week on, and a steady amount that fits every week
+    {
+      const bl = [{i0:0, i1:6}, {i0:7, i1:13}, {i0:14, i1:20}];
+      const low = Array.from({length:21}, (_, i) => i < 7 ? 1000 : i < 14 ? 400 : 900);
+      const sf = cashSafe({low}, bl, 100);
+      ok(sf.free.join() === "300,300,800", "safe to spend keeps back what a later week needs", sf.free);
+      ok(sf.steady === 150, "the steady budget fits every week: 300 over the two weeks begun by the low point", sf.steady);
+      const Bs = cashWithSpend(camBase(""), 500, S.allowance);
+      ok(Bs.oth.reduce((t, v) => t + v, 0) - camBase("").oth.reduce((t, v) => t + v, 0) === 500 * cashBlocks(S.allowance).length && Bs.oth[0] >= 500, "day-to-day spending comes out once a week, this week today");
+    }
     S.cash = {custom:true, mix:{lazada:{amt:15000, term:6}}};
     ok(cashOf().custom === false, "an old hand-set mix is ignored: the mix is always worked out");
     S = S0;

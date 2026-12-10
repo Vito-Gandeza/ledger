@@ -364,6 +364,18 @@ dialog h3{margin-bottom:20px}
 .wkt b{font-size:16px; font-weight:600}
 .wkn{flex:none; text-align:right; display:flex; flex-direction:column; gap:1px}
 .wkn .bal{font-size:17px; font-weight:600}
+.wkn .safe{font-size:13px; font-weight:600; color:var(--good)}
+.wkn .safe.none{color:var(--dim); font-weight:400}
+.safebar{display:block; width:120px; height:5px; margin:5px 0 2px auto; border-radius:999px; overflow:hidden; background:color-mix(in srgb,var(--accent) 30%,var(--card))}
+.safebar i{display:block; height:100%; margin-left:auto; background:var(--good)}
+.wkl.sum.safe .t, .wkl.sum.safe .m{color:var(--good)}
+.safesum{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; padding:18px 22px; border-bottom:1px solid var(--line-soft)}
+.safesum > div{display:grid; gap:3px; align-content:start}
+.safesum > div > b{font-size:24px; font-weight:600; letter-spacing:-.02em; color:var(--good)}
+.safesum > div > b small{font-size:14px; font-weight:500}
+.safehint{grid-column:1 / -1; margin:0}
+@media (max-width:560px){ .safesum{grid-template-columns:1fr} }
+.camchartwrap rect.free, .camkey rect.free{fill:var(--good)}
 .wkb{padding:0 16px 14px 38px; background:var(--sunk)}
 .wkl{display:flex; gap:10px; align-items:baseline; padding:9px 0;
   border-top:1px solid var(--line-soft); font-size:15px; flex-wrap:wrap}
@@ -1076,6 +1088,7 @@ body[data-state="ready"] #welcome{display:none}
             <label><span class="eyebrow">Cap on what I'd add (blank: all)</span><input id="cashOwnMax" type="number" inputmode="numeric" min="0" step="100"></label>
             <label><span class="eyebrow">Keep at least</span><input id="cashCushion" type="number" inputmode="numeric" min="0" step="100"></label>
           </div>
+          <label><span class="eyebrow">I spend about this a week on food, fares and the like</span><input id="cashSpend" type="number" inputmode="numeric" min="0" step="100" placeholder="Not counted"></label>
           <div><label for="cashExpect" class="eyebrow" style="margin-bottom:6px">Money owed to me <span id="cashOwedAmt"></span></label>
             <select id="cashExpect" class="inline" style="width:100%">
               <option value="0">Don't count it</option><option value="1">Arrives within 1 week</option><option value="2">Within 2 weeks</option><option value="4">Within 4 weeks</option><option value="8">Within 8 weeks</option>
