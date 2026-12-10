@@ -7,3 +7,4 @@ ledger-*.json
 Thumbs.db
 .vercel/
 node_modules/
+.wrangler/

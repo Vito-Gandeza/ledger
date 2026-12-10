@@ -395,6 +395,52 @@ dialog h3{margin-bottom:20px}
 .dact{display:flex; gap:10px; justify-content:flex-end; margin-top:4px; flex-wrap:wrap}
 .hint{font-size:13.5px; color:var(--dim); margin:-8px 0 16px; line-height:1.4}
 
+/* ---------- toast, confirm sheet, command palette ---------- */
+.toast{position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); z-index:90; display:flex; align-items:center; gap:14px;
+  max-width:min(560px, calc(100vw - 32px)); padding:11px 12px 11px 18px; border-radius:16px;
+  background:color-mix(in srgb, var(--card) 82%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+  border:1px solid var(--line); box-shadow:var(--lift-hi); font-size:14.5px;
+  transform:translate(-50%, 140%); opacity:0; pointer-events:none; transition:transform .5s var(--spring), opacity .25s}
+.toast.show{transform:translate(-50%, 0); opacity:1; pointer-events:auto}
+.toast.bad .tt::before{content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:9px; vertical-align:1px}
+.toast .tt{flex:1; min-width:0; line-height:1.35}
+.tundo{border:0; background:none; color:var(--accent); font:inherit; font-weight:600; padding:6px 8px; border-radius:9px; cursor:pointer}
+.tundo:hover{background:var(--fill)}
+@media (max-width:899px){ .toast{bottom:calc(env(safe-area-inset-bottom) + var(--tabh) + 14px)} }
+dialog.cfm{width:min(360px, calc(100vw - 32px)); padding:22px 22px 18px; text-align:center}
+.cmsg{font-size:16px; line-height:1.45; margin-bottom:20px}
+.cact{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.btn.danger{background:var(--bad); color:#fff}
+.calcout{float:right; text-transform:none; letter-spacing:0; font-weight:600; color:var(--accent)}
+dialog.pal{width:min(640px, calc(100vw - 32px)); padding:0; margin-top:12vh; max-height:70vh; display:none; overflow:hidden}
+dialog.pal[open]{display:flex; flex-direction:column}
+.palin{display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--line)}
+.palin svg, #searchBtn svg{width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; flex:none; color:var(--dim)}
+#searchBtn svg{color:inherit}
+.palin input{flex:1; border:0; background:none; color:var(--fg); font:inherit; font-size:18px; outline:none; padding:4px 0; min-width:0}
+.palin input::-webkit-search-cancel-button{display:none}
+.palin kbd{font:600 11px/1 inherit; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:4px 6px}
+.pallist{overflow-y:auto; padding:6px 8px 10px; overscroll-behavior:contain}
+.palg{font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:12px 10px 5px}
+.pali{display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr) auto; gap:10px; align-items:baseline; padding:10px 10px; border-radius:10px; cursor:pointer}
+.pali.on{background:var(--accent); color:#fff} .pali.on .pals{color:rgba(255,255,255,.75)}
+.palt{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500}
+.pals{color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.palnone{padding:22px 12px; color:var(--dim); text-align:center}
+/* where the palette took you: a brief glow on the thing you picked */
+@keyframes flash{0%,100%{box-shadow:0 0 0 0 transparent} 25%,60%{box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent)}}
+.flash{animation:flash 1.8s var(--ease); border-radius:12px}
+/* phone: forms are sheets that rise from the bottom and swipe back down */
+@media (max-width:767px){
+  dialog:not(.pal):not(.cfm){margin:auto 0 0; width:100%; max-width:100%; border-radius:22px 22px 0 0; max-height:92vh;
+    padding-bottom:calc(env(safe-area-inset-bottom) + 22px); transform:translateY(100%)}
+  dialog:not(.pal):not(.cfm)[open]{transform:none}
+  @starting-style{ dialog:not(.pal):not(.cfm)[open]{transform:translateY(100%)} }
+  dialog:not(.pal):not(.cfm)::before{content:""; display:block; width:38px; height:5px; border-radius:3px; background:var(--line); margin:-12px auto 14px}
+  dialog:not(.pal):not(.cfm){transition:opacity .3s, transform .45s var(--spring), overlay .45s allow-discrete, display .45s allow-discrete}
+  dialog.pal{margin-top:8px}
+}
+
 /* ---------- funding plan ---------- */
 .plan{border:1px solid var(--line); border-radius:var(--r); padding:20px; background:var(--card)}
 .plan .big{font-size:32px; font-weight:600; letter-spacing:-.03em; margin:4px 0; line-height:1.1}
@@ -891,6 +937,7 @@ details[open]::details-content{block-size:auto}
     <div class="ttl"><span class="tdate" id="tabDate"></span><h1 id="tabTitle">Today</h1></div>
     <span class="demo" id="demoNote" hidden>Demo, nothing is saved<a href="./">Leave</a></span>
     <button class="btn icn" id="undoBtn" disabled title="Undo the last change" aria-label="Undo the last change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button class="btn icn" id="searchBtn" type="button" aria-label="Search (Ctrl+K)" title="Search  ·  Ctrl+K or /"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
     <button class="btn icn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sounds are on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     <button class="btn mini hide-phone" id="syncBtn">Set up sync</button>
     <div class="newwrap">
@@ -1249,6 +1296,7 @@ details[open]::details-content{block-size:auto}
 <script src="camera.js"></script>
 <script src="cash.js"></script>
 <script src="app.js"></script>
+<script src="ux.js"></script>
 <script src="motion.js"></script>
 </body>
 </html>

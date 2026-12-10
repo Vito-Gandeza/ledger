@@ -28,8 +28,10 @@ function ask(title, fields, onOk){
         <label class="btn mini logobtn">Logo&hellip;<input type="file" accept="image/*" data-logo-for="${x.name}" hidden></label>
         <button type="button" class="btn mini ghost" data-logo-clear="${x.name}">Clear</button>
       </span></label>`;
-    return `<label><span class="eyebrow">${x.label}</span><input name="${x.name}" type="${x.type||"text"}"
-      ${x.type==="number"?'step="0.01" inputmode="decimal"':""} value="${esc(x.value??"")}" ${x.placeholder?`placeholder="${esc(x.placeholder)}"`:""} ${x.required?"required":""}></label>`;
+    // Number fields are text fields that do sums (1200+350), so they take the keyboard's decimal pad.
+    const num = x.type==="number";
+    return `<label><span class="eyebrow">${x.label}${num?`<span class="calcout" aria-live="polite"></span>`:""}</span><input name="${x.name}" type="${num?"text":x.type||"text"}"
+      ${num?'inputmode="decimal" data-calc autocomplete="off"':""} value="${esc(x.value??"")}" ${x.placeholder?`placeholder="${esc(x.placeholder)}"`:""} ${x.required?"required":""}></label>`;
   }).join("") + `<div class="dact">
       ${fields.del?`<button type="button" id="dlgDel" class="btn ghost bad" style="margin-right:auto">Delete</button>`:""}
       <button type="button" id="dlgCancel" class="btn">Cancel</button><button value="ok" class="btn primary">Save</button></div>`;
@@ -57,13 +59,13 @@ function ask(title, fields, onOk){
     };
   });
   const del = f.querySelector("#dlgDel");
-  if(del) del.onclick = () => {
-    if(!confirm(typeof fields.del === "string" ? fields.del : "Delete this? It cannot be undone.")) return;
+  if(del) del.onclick = async () => {
+    if(!await sheetConfirm(typeof fields.del === "string" ? fields.del : "Delete this?", "Delete")) return;
     const data = Object.fromEntries(new FormData(f));
     $("#dlg").close("del");
     setTimeout(()=>onOk("del", data), 0);
   };
-  f.onsubmit = () => { const data = Object.fromEntries(new FormData(f));
+  f.onsubmit = () => { settleCalc(f); const data = Object.fromEntries(new FormData(f));
     setTimeout(()=>onOk($("#dlg").returnValue, data),0); };
 }
 const loanOptions = () => [{v:"",t:"— not linked —"},{v:"income",t:"Allowance pool (money comes from here)"},
@@ -74,15 +76,15 @@ const loanOptions = () => [{v:"",t:"— not linked —"},{v:"income",t:"Allowanc
 function editBalance(btn){
   const a = acc(btn.dataset.bal); if(!a) return;
   const inp = document.createElement("input");
-  inp.type = "number"; inp.step = "0.01"; inp.inputMode = "decimal";
+  inp.type = "text"; inp.inputMode = "decimal"; inp.dataset.calc = ""; inp.autocomplete = "off";
   inp.className = "balin num"; inp.value = a.bal;
   inp.setAttribute("aria-label", `New balance for ${a.name}`);
   btn.replaceWith(inp); inp.focus(); inp.select();
   let done = false;
   const finish = keep => {
     if(done) return; done = true;
-    const raw = inp.value.trim(), v = r2(raw);
-    if(keep && raw !== "" && Number.isFinite(Number(raw)) && v !== a.bal){
+    const v = calc(inp.value);   // a sum works here too: 2500-180
+    if(keep && v !== null && v !== "" && v !== a.bal){
       logIt(`${a.name}: ${money(a.bal)} → ${money(v)}`);
       a.bal = v;
       return render();
@@ -150,7 +152,7 @@ function openMyQr(){
   const nameIn = $("#qrName");
   if(nameIn) nameIn.onchange = () => { S.me.name = nameIn.value.trim(); render(); };
   const rm = $("#qrRemove");
-  if(rm) rm.onclick = () => { if(!confirm("Remove your payment QR from the app?")) return;
+  if(rm) rm.onclick = async () => { if(!await sheetConfirm("Remove your payment QR from the app?", "Remove")) return;
     S.me = null; logIt("Payment QR removed"); render(); openMyQr(); };
 }
 
@@ -379,9 +381,9 @@ $("#addPurchase").onclick = ()=>{
     {name:"label",label:"What did you buy",required:1},
     {name:"amount",label:"Amount",type:"number",required:1},
     {name:"date",label:"Date",type:"date",value:today(),required:1}],
-    (v,d)=>{ if(v!=="ok") return;
+    async (v,d)=>{ if(v!=="ok") return;
       const L = cards.length>1 ? loan(d.card) : cards[0], amt = r2(d.amount);
-      if(amt > available(L) && !confirm(`That is ${money(r2(amt-available(L)))} over the available credit. Add anyway?`)) return;
+      if(amt > available(L) && !await sheetConfirm(`That is ${money(r2(amt-available(L)))} over the available credit. Add anyway?`, "Add anyway", false)) return;
       L.purchases.push({id:uid(), date:d.date, label:d.label, amount:amt});
       rebuildCard(L);
       logIt(`${L.provider}: ${d.label} ${money(amt)} · due ${niceY(cycleFor(d.date,L.sDay,L.dDay).due)}`);
@@ -634,8 +636,8 @@ document.body.addEventListener("click", e=>{
       {name:"aauto",label:"When it arrives",type:"select",value:S.allowance?.auto?"1":"0",
         options:[{v:"0",t:"I confirm it each week"},{v:"1",t:"Add it for me automatically"}]});
     f.del = kids.length
-      ? `Delete ${a.name} and its ${kids.length} section${kids.length>1?"s":""}? This cannot be undone.`
-      : `Delete ${a.name}? Its ${money(a.bal)} balance goes with it and this cannot be undone.`;
+      ? `Delete ${a.name} and its ${kids.length} section${kids.length>1?"s":""}?`
+      : `Delete ${a.name}? Its ${money(a.bal)} balance goes with it.`;
     ask("Edit "+a.name, f, (v,d)=>{
       if(v==="del"){
         S.accounts = S.accounts.filter(x=>x.id!==a.id && x.parent!==a.id);
@@ -724,7 +726,7 @@ $("#importFile").onchange = async e=>{
   catch(err){ alert("Import failed: " + err.message); }
   e.target.value = "";
 };
-$("#resetBtn").onclick = ()=>{ if(confirm("Erase everything stored in this browser?")){ S = blank(); save(); render(); } };
+$("#resetBtn").onclick = async ()=>{ if(await sheetConfirm("Erase everything stored in this browser? Synced devices keep their copy.", "Erase")){ S = blank(); save(); render(); } };
 
 // ---------- size: a wide screen shows more at a smaller scale (the phone layout is left alone) ----------
 const ZOOMS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];

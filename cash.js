@@ -764,18 +764,18 @@ if(cashMixEl){
     else if(t.dataset && t.dataset.on){ const k = t.dataset.on, cs = cashOf(); cashSet({lenders:{...(S.cash?.lenders || {}), [k]:{...(S.cash?.lenders?.[k] || {}), on:t.checked}}}); }
   });
 }
-$("#camCashWrap")?.addEventListener("click", e => {
+$("#camCashWrap")?.addEventListener("click", async e => {
   const t = e.target.closest("button"); if(!t) return;
   if(t.dataset.term){ const [k, tm] = t.dataset.term.split("|"), skip = (cashOf().lenders[k].skip || []).slice(), i = skip.indexOf(+tm);
     if(i >= 0) skip.splice(i, 1); else skip.push(+tm);
     cashLender(k, {skip}); }
   if(t.hasAttribute("data-cash-commit")) cashCommit();
-  if(t.hasAttribute("data-cash-remove") && confirm("Remove these loans from your ledger? Payments you marked paid go with them.")){
+  if(t.hasAttribute("data-cash-remove") && await sheetConfirm("Remove these loans from your ledger? Payments you marked paid go with them.", "Remove")){
     const cs = cashOf(); S.loans = S.loans.filter(x => !cs.loanIds.includes(x.id));
     S.accounts.forEach(a => { if(cs.loanIds.includes(a.loanId)) a.loanId = ""; });
     logIt("Removed the camera cash loans"); cashSet({committed:false, loanIds:[]});
   }
-  if(t.hasAttribute("data-cash-dropa") && confirm("Remove the Sony A6400 plan from Loans? Payments you marked paid go with it.")){
+  if(t.hasAttribute("data-cash-dropa") && await sheetConfirm("Remove the Sony A6400 plan from Loans? Payments you marked paid go with it.", "Remove")){
     const id = S.camera.loanId; S.loans = S.loans.filter(x => x.id !== id); S.accounts.forEach(a => { if(a.loanId === id) a.loanId = ""; });
     logIt("Removed the Sony A6400 plan from loans"); camSet({loanId:"", committed:false});
   }

@@ -1,0 +1,13 @@
+# Never upload: repo internals, server code, and any .json (personal data backups live as .json)
+.git
+.wrangler
+node_modules
+api
+worker.js
+wrangler.jsonc
+*.json
+*.md
+dev.js
+.gitignore
+.vercelignore
+.assetsignore

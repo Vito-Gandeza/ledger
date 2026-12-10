@@ -425,7 +425,7 @@ document.querySelector('[data-view="camera"]').addEventListener("change", e => {
   if(e.target.id === "camExpect") camSet({expect:+e.target.value});
   if(e.target.id === "camAuto"){ applyAllowance({weekday:S.allowance.weekday, amount:S.allowance.amount, auto:e.target.checked}); render(); }
 });
-document.querySelector('[data-view="camera"]').addEventListener("click", e => {
+document.querySelector('[data-view="camera"]').addEventListener("click", async e => {
   const t = e.target.closest("button"); if(!t) return;
   const c = camOf();
   if(t.dataset.camPick){ const [m, f] = t.dataset.camPick.split("|"); camMsg = ""; camSet({months:+m, freq:f, start:""}); }
@@ -449,7 +449,7 @@ document.querySelector('[data-view="camera"]').addEventListener("click", e => {
     logIt(`Added ${c.name}: ${camPhp(P.pay)} ${BE.label[c.freq]} x ${P.n} on BillEase, ${camPhp(c.down)} down`);
     camMsg = ""; render();
   }
-  if(t.hasAttribute("data-cam-remove") && confirm("Remove the camera from Loans? Payments you marked paid go with it.")){
+  if(t.hasAttribute("data-cam-remove") && await sheetConfirm("Remove the camera from Loans? Payments you marked paid go with it.", "Remove")){
     S.loans = S.loans.filter(x => x.id !== c.loanId);
     S.accounts.forEach(a => { if(a.loanId === c.loanId) a.loanId = ""; });
     S.camera = {...(S.camera || {}), loanId:"", committed:false};

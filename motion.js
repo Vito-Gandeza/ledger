@@ -56,6 +56,9 @@ const sfx = (() => {
     const now = performance.now(), gap = name === "slide" ? 35 : 70;
     if(now - (last[name] || 0) < gap) return;
     last[name] = now;
+    // a light tap under the finger too, where the phone supports it (Android; iPhone browsers don't)
+    const buzz = {nav:6, tap:8, on:6, success:[8, 50, 12], remove:14, warn:[18, 40, 18]}[name];
+    if(buzz && navigator.vibrate) try{ navigator.vibrate(buzz); }catch(e){}
     if(!ensure()) return;
     try{ SOUNDS[name](arg); }catch(e){}
   }
@@ -64,7 +67,8 @@ const sfx = (() => {
     get on(){ return on; },
     set(v){ on = !!v; try{ localStorage.setItem("sound", on ? "on" : "off"); }catch(e){} if(on){ ensure(); play("on", null, true); } },
     // called from logIt: every change that lands in the log is a change that matters
-    log(t){ play(/^(Removed|Deleted|Erased|Unmarked)/i.test(t) ? "remove" : "success"); },
+    log(t){ play(/^(Removed|Deleted|Erased|Unmarked)/i.test(t) ? "remove" : "success"); window.toastLogged?.(t); },
+    fresh,
   };
 })();
 window.sfx = sfx;
