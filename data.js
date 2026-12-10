@@ -508,7 +508,7 @@ const groupTotal = a => r2(a.bal + kidsOf(a.id).reduce((s,k)=>s+k.bal,0));
 const envelopeFor = loanId => S.accounts.find(a=>a.loanId===loanId);
 const unpaid = L => (L.items||[]).filter(i=>!i.paid);
 const LOG_MAX = 600;
-const logIt = t => { S.log.unshift({id:uid(), t, when:new Date().toISOString()}); S.log = S.log.slice(0,LOG_MAX); };
+const logIt = t => { S.log.unshift({id:uid(), t, when:new Date().toISOString()}); S.log = S.log.slice(0,LOG_MAX); window.sfx?.log(t); };
 
 function duesOf(days, L){
   const out = [];

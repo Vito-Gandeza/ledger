@@ -30,8 +30,10 @@
   --accent:#0066cc; --accent-hi:#0071e3; --on-accent:#ffffff;
   --good:#117a48; --warn:#9a530c; --bad:#c9332b;
   --r:18px; --r-md:12px; --r-sm:8px; --pill:9999px;
-  --pad:clamp(16px,4.2vw,32px); --maxw:760px; --nav:52px; --side:244px; --tabh:56px;
+  --pad:clamp(16px,3.2vw,44px); --maxw:760px; --nav:52px; --side:244px; --tabh:56px; --rail:0px;
   --ease:cubic-bezier(.22,1,.36,1);
+  --spring:cubic-bezier(.2,.9,.22,1.04);   /* a touch of overshoot, like UIKit's default spring */
+  interpolate-size:allow-keywords;
   --lift:none;
   --lift-hi:0 1px 2px rgba(0,0,0,.06), 0 22px 48px -18px rgba(0,0,0,.3);
 }
@@ -76,12 +78,16 @@ b,strong{font-weight:600}
 .brand{display:flex; align-items:center; gap:10px; padding:4px 10px 22px; font-size:19px; font-weight:600; letter-spacing:-.02em}
 .brand .mono{width:30px; height:30px; border-radius:8px; background:var(--fg); color:var(--bg); display:grid; place-items:center;
   font-size:17px; font-weight:600}
-.tabs{display:flex; flex-direction:column; gap:2px}
+.tabs{display:flex; flex-direction:column; gap:2px; position:relative}
+.tabs .ind{position:absolute; left:0; right:0; top:0; height:38px; border-radius:9px; background:var(--fill);
+  transition:transform .5s var(--spring), height .3s var(--spring); pointer-events:none}
+.tabs a{position:relative}
 .tabs a{display:flex; align-items:center; gap:11px; min-height:38px; padding:0 10px; border-radius:9px;
   color:var(--fg2); text-decoration:none; font-size:15px; transition:background .15s var(--ease), color .15s}
 .tabs a svg{width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
 @media (hover:hover){ .tabs a:hover{background:var(--fill); color:var(--fg)} }
-.tabs a[aria-current]{background:var(--fill); color:var(--fg); font-weight:600}
+.tabs a[aria-current]{color:var(--fg); font-weight:600}
+.tabs a[aria-current] svg{color:var(--accent)}
 .tabs a:focus-visible{outline:2px solid var(--accent-hi); outline-offset:-2px}
 .badge{margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:var(--pill); background:var(--bad);
   color:#fff; font-size:12px; font-weight:600; display:grid; place-items:center; letter-spacing:0}
@@ -92,12 +98,23 @@ b,strong{font-weight:600}
 .side .foot svg{width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
 .side .foot .note{font-size:12px; color:var(--dim); padding:8px 10px 0; line-height:1.35}
 body > .wrap, .appbar{margin-left:var(--side)}
-.appbar{position:sticky; top:0; z-index:40; background:var(--bg); padding-top:env(safe-area-inset-top);
+.appbar{position:sticky; top:0; z-index:40; padding-top:env(safe-area-inset-top);
+  background:color-mix(in srgb, var(--bg) 74%, transparent);
+  -webkit-backdrop-filter:saturate(180%) blur(22px); backdrop-filter:saturate(180%) blur(22px);
   border-bottom:1px solid transparent; transition:border-color .25s var(--ease)}
 body.scrolled .appbar{border-bottom-color:var(--line)}
-.appbar .inner{max-width:var(--maxw); margin:0 auto; min-height:64px; padding:10px var(--pad);
-  display:flex; align-items:center; gap:8px}
-.appbar h1{font-size:24px; font-weight:600; letter-spacing:-.025em; line-height:1.15; margin-right:auto; white-space:nowrap}
+.appbar .inner{max-width:var(--maxw); margin:0 auto; min-height:64px; padding:14px var(--pad) 12px;
+  display:flex; align-items:flex-end; gap:8px; transition:padding .35s var(--spring)}
+.appbar .ttl{margin-right:auto; display:grid; min-width:0; flex:1 1 auto}
+.appbar .ttl > *{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.appbar .tdate{font-size:13px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--dim);
+  max-height:20px; overflow:hidden; transition:max-height .35s var(--spring), opacity .25s}
+.appbar h1{font-size:36px; font-weight:700; letter-spacing:-.035em; line-height:1.12; white-space:nowrap;
+  transition:font-size .35s var(--spring)}
+body.scrolled .appbar .inner{padding-top:10px; padding-bottom:10px; align-items:center}
+body.scrolled .appbar .tdate{max-height:0; opacity:0}
+body.scrolled .appbar h1{font-size:22px}
+#soundBtn .mute{display:none} #soundBtn.muted .mute{display:inline} #soundBtn.muted .wave{display:none}
 .appbar .icn{width:36px; height:36px; min-height:36px; padding:0; border-radius:var(--pill)}
 .appbar .icn svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
 .demo{font-size:13px; color:var(--fg2); background:var(--fill); border-radius:var(--pill); padding:6px 12px; white-space:nowrap}
@@ -120,14 +137,20 @@ body[data-state="empty"] > .wrap{margin-left:0}
   .side{display:contents}
   .side .brand, .side .foot{display:none}
   body > .wrap, .appbar{margin-left:0}
-  .appbar .inner{min-height:52px; padding:6px var(--pad)}
-  .appbar h1{font-size:22px}
+  .appbar .inner{min-height:52px; padding:8px var(--pad)}
+  .appbar h1{font-size:28px}
+  body.scrolled .appbar h1{font-size:19px}
+  .appbar .tdate{font-size:11.5px}
+  .appbar .demo{display:none}
   .tabs{position:fixed; left:0; right:0; bottom:0; z-index:45; flex-direction:row; gap:0;
     background:var(--card); border-top:1px solid var(--line); padding:4px 4px env(safe-area-inset-bottom)}
   .tabs a{flex:1 1 0; flex-direction:column; justify-content:center; gap:3px; min-height:var(--tabh); padding:0 2px;
     font-size:11px; font-weight:500; color:var(--dim); position:relative; border-radius:10px}
   .tabs a svg{width:24px; height:24px}
   .tabs a[aria-current]{background:none; color:var(--accent); font-weight:600}
+  .tabs .ind{display:none}
+  .tabs a svg{transition:transform .35s var(--spring)}
+  .tabs a[aria-current] svg{transform:translateY(-1px) scale(1.08)}
   .tabs .badge{position:absolute; top:3px; left:calc(50% + 6px); margin:0; min-width:18px; height:18px; font-size:11px; padding:0 5px}
   .wrap{padding-bottom:calc(env(safe-area-inset-bottom) + var(--tabh) + 40px) !important}
   .hide-phone{display:none !important}
@@ -156,6 +179,47 @@ body[data-tab="people"] .view[data-view="people"], body[data-tab="camera"] .view
   .stack{display:flex; flex-direction:column; gap:28px}
 }
 @media (min-width:1600px){ :root{--maxw:1320px} }
+
+/* ---------- Glance ----------
+   A wide screen used to leave two empty margins around a centred column. The right one now
+   holds what you'd otherwise switch tabs to check: what is safe to spend, what is due next,
+   the camera countdown, the wallets. The views themselves widen to fill what is left. */
+.glance{display:none}
+@media (min-width:1500px){
+  :root{--rail:330px}
+  body[data-state="ready"] .glance{display:flex}
+  body > .wrap, .appbar{margin-right:var(--rail)}
+  body[data-state="empty"] > .wrap, body[data-state="empty"] .appbar{margin-right:0}
+}
+.glance{position:fixed; top:0; right:0; bottom:0; width:var(--rail); z-index:44; flex-direction:column; gap:14px;
+  padding:calc(env(safe-area-inset-top) + 22px) 18px 22px; overflow-y:auto; border-left:1px solid var(--line); background:var(--bg)}
+.gcard{display:grid; gap:8px; padding:16px 16px 14px; border-radius:18px; background:var(--card); border:1px solid var(--line);
+  color:inherit; text-decoration:none; transition:transform .35s var(--spring), border-color .2s}
+a.gcard:hover{border-color:color-mix(in srgb, var(--fg) 18%, var(--line))}
+a.gcard:active{transform:scale(.98)}
+.geyebrow{font-size:12px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:var(--dim)}
+.ghead{display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+.gbig{font-size:34px; font-weight:700; letter-spacing:-.035em; line-height:1.05}
+.gbig small{font-size:15px; font-weight:600; letter-spacing:-.01em; color:var(--dim)}
+.gdue{display:grid; grid-template-columns:40px minmax(0,1fr) auto; gap:10px; align-items:center; padding:7px 0;
+  border-top:1px solid var(--line-soft); color:inherit; text-decoration:none}
+.gdue:first-of-type{border-top:0}
+.gdate{display:grid; justify-items:center; line-height:1; padding:5px 0; border-radius:9px; background:var(--sunk)}
+.gdate small{font-size:10px; font-weight:600; text-transform:uppercase; color:var(--bad); letter-spacing:.04em}
+.gdate b{font-size:17px; margin-top:2px}
+.gdue.late .gdate{background:color-mix(in srgb, var(--bad) 14%, var(--card))}
+.gdt{display:grid; min-width:0} .gdt b{font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gamt{font-size:14.5px}
+.gwal{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; padding:6px 0; color:inherit; text-decoration:none; font-size:14.5px}
+.gwn{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gwbar{grid-column:1 / -1; height:5px; border-radius:99px; background:var(--sunk); overflow:hidden}
+.gwbar i{display:block; height:100%; border-radius:99px; background:var(--accent); transform-origin:left;
+  animation:growx 1s var(--spring) both .15s}
+.gcamrow{display:flex; gap:14px; align-items:center}
+.ring{width:58px; height:58px; flex:none; transform:rotate(-90deg)}
+.ring circle{fill:none; stroke-width:7; stroke-linecap:round}
+.ring .trk{stroke:var(--sunk)} .ring .val{stroke:var(--accent); animation:ringin 1.2s var(--spring) both .2s}
+@keyframes ringin{from{stroke-dasharray:0 999}}
 
 /* ---------- hero ---------- */
 /* The headline number sits on its own raised surface rather than loose on the canvas —
@@ -766,9 +830,35 @@ body[data-state="ready"] #welcome{display:none}
 /* ---------- motion ---------- */
 @keyframes rise{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
 #welcome{animation:rise .5s var(--ease) backwards}
-@keyframes pop{from{opacity:0; transform:translateY(-4px) scale(.98)}}
-.menu:not([hidden]){animation:pop .16s var(--ease)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.26s; animation-timing-function:var(--ease)}
+/* opening a tab: its sections rise in one after another */
+@keyframes enterUp{from{opacity:0; transform:translateY(22px) scale(.985)} to{opacity:1; transform:none}}
+body.enter .view > *, body.enter .stack > *, body.enter .camwrap > *{
+  animation:enterUp .75s var(--spring) both; animation-delay:calc(var(--i, 0) * 55ms)}
+body.enter .view > .stack, body.enter .view > .camwrap, body.enter .stack > .camwrap, body.enter .camwrap > .stack{animation:none}
+body.enter .glance > *{animation:enterUp .75s var(--spring) both}
+body.enter .glance > :nth-child(2){animation-delay:.06s} body.enter .glance > :nth-child(3){animation-delay:.12s} body.enter .glance > :nth-child(4){animation-delay:.18s}
+/* bars and charts grow into place as the tab opens */
+@keyframes growx{from{transform:scaleX(0)}}
+@keyframes growy{from{transform:scaleY(0)}}
+body.enter .bar i, body.enter .stackbar i, body.enter .cov i{transform-origin:left; animation:growx 1s var(--spring) both .25s}
+body.enter .safebar i{transform-origin:right; animation:growx 1s var(--spring) both .3s}
+body.enter .camchartwrap svg rect, body.enter .wkchart rect{transform-box:fill-box; transform-origin:50% 100%; animation:growy .9s var(--spring) both .2s}
+/* folds open and close smoothly instead of snapping */
+details::details-content{block-size:0; overflow:clip; transition:block-size .45s var(--spring), content-visibility .45s allow-discrete}
+details[open]::details-content{block-size:auto}
+.chev{transition:transform .35s var(--spring)}
+/* springier presses and toggles */
+.btn{transition:transform .3s var(--spring), background .2s, border-color .2s, opacity .2s}
+.btn:active{transform:scale(.94)}
+.cmprow, .tchip, .wchip, .gdue, .gwal{transition:transform .3s var(--spring), background .2s, border-color .2s}
+.cmprow:active, .tchip:active, .wchip:active{transform:scale(.98)}
+.switch .sl::after{transition:transform .4s var(--spring), width .25s var(--spring)}
+.switch input:active + .sl::after{width:25px}
+.switch input:checked:active + .sl::after{transform:translateX(11px)}
+.bar i, .stackbar i{transition:width .6s var(--spring)}
+.menu:not([hidden]){animation:pop .32s var(--spring); transform-origin:top right}
+@keyframes pop{from{opacity:0; transform:translateY(-6px) scale(.94)}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms !important; transition-duration:.001ms !important}
   html{scroll-behavior:auto}
@@ -796,9 +886,10 @@ body[data-state="ready"] #welcome{display:none}
 
 <header class="appbar">
   <div class="inner">
-    <h1 id="tabTitle">Today</h1>
+    <div class="ttl"><span class="tdate" id="tabDate"></span><h1 id="tabTitle">Today</h1></div>
     <span class="demo" id="demoNote" hidden>Demo, nothing is saved<a href="./">Leave</a></span>
     <button class="btn icn" id="undoBtn" disabled title="Undo the last change" aria-label="Undo the last change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button class="btn icn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sounds are on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     <button class="btn mini hide-phone" id="syncBtn">Set up sync</button>
     <div class="newwrap">
       <button class="btn primary" id="newBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="newMenu">+ New</button>
@@ -815,6 +906,8 @@ body[data-state="ready"] #welcome{display:none}
     </div>
   </div>
 </header>
+
+<aside class="glance" id="glance" aria-label="At a glance"></aside>
 
 <main class="wrap">
 
@@ -1154,5 +1247,6 @@ body[data-state="ready"] #welcome{display:none}
 <script src="camera.js"></script>
 <script src="cash.js"></script>
 <script src="app.js"></script>
+<script src="motion.js"></script>
 </body>
 </html>

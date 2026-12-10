@@ -734,7 +734,11 @@ function applyZoom(){
   const on = zoomQ.matches && zoomNow !== 1, root = document.documentElement;
   root.style.zoom = on ? String(zoomNow) : "";
   // a smaller scale leaves room on the sides, so the page's width limit grows by the same factor
-  if(on) root.style.setProperty("--maxw", Math.round((innerWidth >= 1600 ? 1320 : innerWidth >= 1180 ? 1180 : 760) / zoomNow) + "px"); else root.style.removeProperty("--maxw");
+  // the views fill what the sidebar and the Glance rail leave, up to a comfortable reading limit
+  if(zoomQ.matches){
+    const avail = innerWidth / zoomNow - 244 - (innerWidth >= 1500 ? 330 : 0);
+    root.style.setProperty("--maxw", Math.round(innerWidth >= 1180 ? Math.min(1720, avail) : 760 / zoomNow) + "px");
+  } else root.style.removeProperty("--maxw");
   const zv = $("#zoomVal"); if(zv) zv.textContent = Math.round(zoomNow * 100) + "%";
 }
 function stepZoom(d){
