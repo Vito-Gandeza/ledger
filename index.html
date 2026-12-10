@@ -97,7 +97,8 @@ b,strong{font-weight:600}
 @media (hover:hover){ .side .foot a:hover, .side .foot button:hover{background:var(--fill); color:var(--fg)} }
 .side .foot svg{width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
 .side .foot .note{font-size:12px; color:var(--dim); padding:8px 10px 0; line-height:1.35}
-body > .wrap, .appbar{margin-left:var(--side)}
+.appbar{margin-left:var(--side)}
+body > .wrap{margin-left:calc(var(--side) + max(0px, (100% - var(--side) - var(--rail) - var(--maxw)) / 2))}
 .appbar{position:sticky; top:0; z-index:40; padding-top:env(safe-area-inset-top);
   background:color-mix(in srgb, var(--bg) 74%, transparent);
   -webkit-backdrop-filter:saturate(180%) blur(22px); backdrop-filter:saturate(180%) blur(22px);
@@ -216,9 +217,10 @@ a.gcard:active{transform:scale(.98)}
 .gwbar i{display:block; height:100%; border-radius:99px; background:var(--accent); transform-origin:left;
   animation:growx 1s var(--spring) both .15s}
 .gcamrow{display:flex; gap:14px; align-items:center}
-.ring{width:58px; height:58px; flex:none; transform:rotate(-90deg)}
-.ring circle{fill:none; stroke-width:7; stroke-linecap:round}
-.ring .trk{stroke:var(--sunk)} .ring .val{stroke:var(--accent); animation:ringin 1.2s var(--spring) both .2s}
+.gring{width:58px; height:58px; flex:none; transform:rotate(-90deg)}
+.gring circle{fill:none; stroke-width:7; stroke-linecap:round}
+.gring .trk{stroke:var(--sunk)} .gring .val{stroke:var(--accent); animation:ringin 1.2s var(--spring) both .2s}
+.gcamrow > div{display:grid; gap:2px; min-width:0}
 @keyframes ringin{from{stroke-dasharray:0 999}}
 
 /* ---------- hero ---------- */

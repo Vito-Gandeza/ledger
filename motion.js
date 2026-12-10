@@ -188,7 +188,7 @@ function renderGlance(){
     const d = daysTo(c.help.date), price = +c.target || 0, part = price - Math.round(price * (c.help.pct || 0) / 100 / 100) * 100;
     const pct = Math.max(0, Math.min(1, 1 - d / 30)), R = 26, C = 2 * Math.PI * R;
     cam = `<a class="gcard gcam" href="#/camera"><div class="geyebrow">Camera</div>
-      <div class="gcamrow"><svg viewBox="0 0 64 64" class="ring" aria-hidden="true"><circle cx="32" cy="32" r="${R}" class="trk"/><circle cx="32" cy="32" r="${R}" class="val" style="stroke-dasharray:${(C * pct).toFixed(1)} ${C.toFixed(1)}"/></svg>
+      <div class="gcamrow"><svg viewBox="0 0 64 64" class="gring" aria-hidden="true"><circle cx="32" cy="32" r="${R}" class="trk"/><circle cx="32" cy="32" r="${R}" class="val" style="stroke-dasharray:${(C * pct).toFixed(1)} ${C.toFixed(1)}"/></svg>
         <div><b class="gbig num">${d > 0 ? d : 0}<small> day${d === 1 ? "" : "s"}</small></b><span class="sub">until ${esc(c.help.who || "Dad")}'s money, ${nice(c.help.date)}</span></div></div>
       <span class="sub">${esc(c.item || "Camera")} · your part <b class="num">${money(part)}</b></span></a>`;
   }
