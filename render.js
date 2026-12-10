@@ -107,7 +107,7 @@ function paint(){
     ).join("") || `<div class="empty">Nothing logged yet.</div>`;
   save(); renderSyncBtn(); queuePush(); pushHistory();
   const u = $("#undoBtn"); if(u) u.disabled = undoStack.length < 2;
-  window.renderGlance?.();
+  window.renderGlance?.(); window.renderShow?.();
 }
 
 // ---------- undo ----------

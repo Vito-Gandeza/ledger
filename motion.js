@@ -220,3 +220,122 @@ requestAnimationFrame(() => { moveInd(); renderGlance(); motionEnter(); });
 // the first paint can land before this file loads (or before synced data arrives): catch up shortly after
 addEventListener("load", () => setTimeout(() => { renderGlance(); moveInd(); }, 300));
 setTimeout(renderGlance, 1500);
+
+// ---------- the showcase layer: rings, the wallet shelf, tilt, confetti ----------
+// Activity rings in the hero, like the Watch's: each closes as that part of your week is done.
+//   outer: the envelopes funded for the window · middle: safe to spend against the allowance ·
+//   inner: how much of every instalment loan is paid off.
+function ringData(){
+  const days = typeof horizon === "function" ? horizon() : 14;
+  const need = r2(dues(days).reduce((s, d) => s + d.it.amount, 0));
+  const gap = r2(fundingPlan(days).rows.reduce((s, r) => s + r.gap, 0));
+  const safe = Number($("#safe")?.dataset.v || 0), allow = S.allowance?.amount || 0;
+  let paid = 0, all = 0;
+  for(const L of S.loans) if(!isCard(L)) for(const i of L.items || []){ const v = i.amount + (i.partPaid || 0); all += v; if(i.paid) paid += v; else paid += i.partPaid || 0; }
+  const clamp = x => Math.max(0, Math.min(1, x));
+  return [
+    {k:"fund", c:"#0a84ff", label:"Envelopes funded", p:need ? clamp((need - gap) / need) : 1, v:need ? `${money(r2(need - gap))} of ${money(need)}` : "nothing due"},
+    {k:"safe", c:"#30d158", label:"Safe to spend", p:allow ? clamp(safe / allow) : safe > 0 ? 1 : 0, v:allow ? `${money(safe)} of ${money(allow)}` : money(safe)},
+    {k:"debt", c:"#ff375f", label:"Debt paid off", p:all ? clamp(paid / all) : 1, v:all ? `${Math.round(paid / all * 100)}% of ${money(r2(all))}` : "no loans"},
+  ];
+}
+function renderRings(){
+  const box = $("#rings"); if(!box) return;
+  const d = ringData(), R = [44, 32, 20];
+  if(!box.firstChild){
+    box.innerHTML = `<svg viewBox="0 0 100 100" class="rsvg" aria-hidden="true">${d.map((x, i) => `
+      <circle cx="50" cy="50" r="${R[i]}" pathLength="100" class="rtrk" style="stroke:${x.c}"/>
+      <circle cx="50" cy="50" r="${R[i]}" pathLength="100" class="rval" data-k="${x.k}" style="stroke:${x.c}; stroke-dasharray:0 100"/>`).join("")}</svg>
+      <div class="rleg">${d.map(x => `<div class="rrow" data-k="${x.k}"><i style="background:${x.c}"></i><span class="rl">${x.label}</span><b class="num rv"></b></div>`).join("")}</div>`;
+  }
+  // closes from wherever it was, so a change you make visibly tightens or opens a ring
+  requestAnimationFrame(() => d.forEach(x => {
+    box.querySelector(`.rval[data-k="${x.k}"]`).style.strokeDasharray = `${(x.p * 100).toFixed(2)} 100`;
+    box.querySelector(`.rrow[data-k="${x.k}"] .rv`).textContent = x.v;
+  }));
+  box.setAttribute("aria-label", d.map(x => `${x.label}: ${x.v}`).join(". "));
+  // the hero's light follows how the week looks
+  const safe = Number($("#safe")?.dataset.v || 0);
+  $(".hero")?.style.setProperty("--mood", safe < 0 ? "var(--bad)" : d[0].p < 1 ? "var(--warn)" : "var(--good)");
+}
+
+// The wallet shelf: every top-level wallet as a card, like the Wallet app's stack.
+function renderShelf(){
+  const box = $("#shelf"); if(!box) return;
+  const tops = S.accounts.filter(a => !a.parent);
+  const total = r2(tops.reduce((s, a) => s + groupTotal(a), 0));
+  const t = $("#shelfTotal"); if(t) t.innerHTML = `All together <b class="num">${money(total)}</b>`;
+  const KIND = {gotyme:"Bank", gcash:"E-wallet", cash:"Cash"};
+  box.innerHTML = tops.map((a, k) => {
+    const kids = kidsOf(a.id).length, g = groupTotal(a);
+    return `<button type="button" class="wcard tilt" data-shelf="${a.id}" style="--b:${brandOf(a)}; --k:${k}" aria-label="${esc(a.name)}, ${money(g)}">
+      <span class="wtop"><span class="wname">${esc(a.name)}</span>${a.logo ? `<img class="wlogo" src="${esc(a.logo)}" alt="">` : `<span class="wkind">${KIND[a.kind] || "Wallet"}</span>`}</span>
+      <span class="wemv" aria-hidden="true"></span>
+      <span class="wbot"><span><span class="wlab">${kids ? "Wallet and sections" : "Balance"}</span><b class="wbal num">${money(g)}</b></span>
+        <span class="wsub">${kids ? plural(kids, "section") : ""}</span></span>
+    </button>`;
+  }).join("");
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-shelf]"); if(!c) return;
+  const row = document.querySelector(`[data-edit-acc="${c.dataset.shelf}"]`)?.closest(".row"); if(!row) return;
+  row.scrollIntoView({block:"center", behavior:reduceMotion() ? "auto" : "smooth"});
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+});
+
+// Tilt: a card leans toward the pointer and a sheen follows it, like light on plastic.
+if(matchMedia("(hover:hover) and (pointer:fine)").matches && !reduceMotion()){
+  document.addEventListener("pointermove", e => {
+    const el = e.target.closest?.(".tilt, .ccband"); if(!el) return;
+    const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
+    el.style.setProperty("--mx", (x * 100).toFixed(1) + "%"); el.style.setProperty("--my", (y * 100).toFixed(1) + "%");
+    if(el.classList.contains("tilt")){ el.style.setProperty("--ry", ((x - .5) * 14).toFixed(2) + "deg"); el.style.setProperty("--rx", ((.5 - y) * 12).toFixed(2) + "deg"); }
+  }, {passive:true});
+  document.addEventListener("pointerout", e => {
+    const el = e.target.closest?.(".tilt"); if(!el || el.contains(e.relatedTarget)) return;
+    el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg");
+  }, {passive:true});
+}
+
+// Confetti, for the moment a loan is paid off. Drawn on one canvas for under two seconds.
+function confetti(colors){
+  if(reduceMotion()) return;
+  const cv = document.createElement("canvas"), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.className = "confetti"; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  document.body.append(cv);
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const ps = Array.from({length:140}, (_, i) => ({
+    x:innerWidth / 2 + (Math.random() - .5) * 120, y:innerHeight * .35,
+    vx:(Math.random() - .5) * 14, vy:-Math.random() * 13 - 5, r:Math.random() * Math.PI, vr:(Math.random() - .5) * .4,
+    w:6 + Math.random() * 6, h:3 + Math.random() * 4, c:colors[i % colors.length]}));
+  const t0 = performance.now();
+  const step = t => {
+    const k = (t - t0) / 1900; g.clearRect(0, 0, innerWidth, innerHeight);
+    for(const p of ps){
+      p.vy += .38; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      g.save(); g.globalAlpha = Math.max(0, 1 - k * k); g.translate(p.x, p.y); g.rotate(p.r);
+      g.fillStyle = p.c; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2))); g.restore();
+    }
+    if(k < 1) requestAnimationFrame(step); else cv.remove();
+  };
+  requestAnimationFrame(step);
+}
+let paidOff = null;
+function watchPayoffs(){
+  const now = new Set(S.loans.filter(L => !isCard(L) && (L.items || []).length && !unpaid(L).length).map(L => L.id));
+  if(paidOff && sfx.fresh()){
+    const fresh = S.loans.filter(L => now.has(L.id) && !paidOff.has(L.id));
+    if(fresh.length){
+      confetti(["#0a84ff", "#30d158", "#ff375f", "#ffd60a", "#bf5af2", ...fresh.map(brandOf)]);
+      const debtFree = !S.loans.some(L => !isCard(L) && unpaid(L).length);
+      setTimeout(() => window.toast?.(debtFree ? "That was the last one. You're free of instalment debt." : `${fresh[0].label || fresh[0].provider} is paid off.`, {undo:true, ms:6000}), 250);
+    }
+  }
+  paidOff = now;
+}
+
+window.renderShow = function(){
+  if(document.body.dataset.state !== "ready") return;
+  try{ renderRings(); renderShelf(); watchPayoffs(); }catch(e){ console.warn(e); }
+};
+requestAnimationFrame(() => window.renderShow());
