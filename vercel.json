@@ -1,0 +1,5 @@
+{
+  "redirects": [
+    { "source": "/api/chart", "destination": "https://ledger.arch-coverage.workers.dev/api/chart", "permanent": false }
+  ]
+}

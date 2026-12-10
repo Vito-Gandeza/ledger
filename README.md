@@ -10,9 +10,17 @@ sync additionally mirrors it to a row in Supabase keyed by a code only you hold.
   Wallets, Cards, Loans, People and Camera. A sidebar on a wide screen, a tab bar on a phone; each tab
   has its own link (`#/cards`), so Back walks through them, and the app reopens on the last
   one. A red count on Today means payments are overdue.
-- **+ New** starts anything from any tab: a card purchase, another purchase, a debt, a loan,
-  a card, a wallet section or a wish. Keys on a computer: 1–6 switch tabs, N opens New,
-  Cmd/Ctrl+Z undoes.
+- **+ New** starts anything from any tab: a card purchase, another purchase, a debt, money
+  moved between wallets, a loan, a card, a wallet section or a wish.
+- **Search and keys.** Ctrl/Cmd+K, `/` or the magnifier finds any wallet, loan, card, person,
+  debt, purchase or wish and takes you to it; it also runs actions. 1–6 switch tabs, N opens
+  New, Ctrl/Cmd+Z undoes, `?` lists every shortcut.
+- **Every change can be undone.** A change you make says what it did at the bottom of the
+  screen, with Undo. Deletes ask first in the app's own sheet.
+- **Money fields do sums.** `1200+350`, `1500*3` or `2500-180` in any amount or balance.
+- **On a phone.** Forms are sheets that swipe down to close. Swipe a payment, statement or
+  debt left to mark it paid or settled, right to edit it. Drag a wallet section by its grip to
+  reorder it (arrow keys on the grip do the same).
 - **Camera: can I buy it on BillEase without going below zero?** Set the price, down payment,
   term (6, 9, 12, 18 or 24 months) and weekly or fortnightly repayment, exactly as BillEase's
   checkout offers them. The tab quotes BillEase's payment to the peso (an amortised loan at
@@ -37,11 +45,13 @@ sync additionally mirrors it to a row in Supabase keyed by a code only you hold.
 - **Wallets with sections.** A main bank wallet holds named sub-sections ("envelopes") whose money
   the main wallet cannot spend until you move it. Reorderable. One section is marked the allowance
   pool — the place your income lands and every top-up is drawn from.
-- **Balances are kept by hand.** The app never moves money between wallets. Tap any balance to
-  type the new figure — Enter or tapping away saves, Escape backs out, and an empty entry
-  changes nothing. Every instalment and statement is settled with a one-tap "Paid" that records
+- **Balances are kept by hand.** The money itself moves in your bank and e-wallet apps; the
+  app records it. Tap any balance to type the new figure — Enter or tapping away saves, Escape
+  backs out, and an empty entry changes nothing. For money moved between two of your wallets,
+  **Move money** changes both balances in one step. Every instalment and statement is settled with a one-tap "Paid" that records
   the payment and leaves the wallets alone; a card statement can also be marked part-paid, with
-  the rest carried to the next cycle.
+  the rest carried to the next cycle. A statement whose due day is at or before its billing
+  day (billed the 25th, due the 5th) is due the month after.
 - **Loans from people, and what loans cost.** A loan can come from an app or a person. Give an
   app loan the amount you actually received and it shows the interest, the markup on top, and
   an effective yearly rate — the markup alone hides time, and 16% over ten weeks is a very
@@ -53,8 +63,8 @@ sync additionally mirrors it to a row in Supabase keyed by a code only you hold.
   statement/due day pair, so a purchase made after the cut-off correctly rolls to the next cycle.
   Partial payments carry the remainder forward.
 - **Fund the envelopes.** Given a window, it computes the per-envelope top-up needed, ordered by
-  which loan bites first — a to-do list you work through in your bank app, then update the
-  balances here.
+  which loan bites first. Move each one in your bank app, then tap **Moved** (or "Moved them
+  all"): the envelope gains it and Myself, then the main wallet, loses it.
 - **How much of a card is yours.** Each card splits what is still to pay, and everything
   ever spent on it, into your part and everyone else's, using the debts linked to its
   purchases. Carried-forward remainders are left out of the all-time figure, since they are a
@@ -128,40 +138,56 @@ Ledger's data on the same device (and, with sync on, Ledger's cloud copy) but ne
   Optional dip tilt: a fund some % under its 52-week high gets double weight that round.
 - **Holdings, market watch, compounding projection, activity log.** Everything is derived from
   the logged deposits, buys, sells, dividends and withdrawals.
-- Prices come from `api/chart.js`, a Vercel function proxying Yahoo (it blocks browser calls).
-  Locally, `node dev.js` serves the site and runs that function; `npx serve` cannot.
+- Prices come from `/api/chart` in `worker.js`, a Cloudflare Worker proxying Yahoo (it blocks
+  browser calls), cached for 10 minutes. Locally, `npx wrangler dev` serves the site and runs it;
+  `npx serve` serves the site without prices.
 - Sync: the Invest row's code is derived from Ledger's sync code, so a linked device gets it
   with no extra setup, in its own row.
 - Self-check: `invest/?test`.
 
 ## Layout
 
-Four files, loaded as plain classic scripts in order — no modules, no build step, so it
-still opens straight from disk:
+Plain classic scripts loaded in order — no modules, no build step, so it still opens
+straight from disk:
 
 | File | What lives there |
 |---|---|
 | `index.html` | Markup and the whole stylesheet |
 | `data.js` | Money and date model, migration, storage, sync, selectors |
 | `render.js` | Everything that computes a view and draws it |
+| `whatif.js`, `camera.js`, `cash.js` | The Camera tab: what-ifs, the BillEase plan, cash and loans |
 | `app.js` | Dialogs, event wiring, boot, self-check |
+| `ux.js` | Search, toasts with Undo, confirm sheets, sums in fields, swipe, drag, Move money |
+| `motion.js` | Sounds, entrance motion, the Glance rail |
+| `worker.js` | Cloudflare Worker: serves the files and `/api/chart` |
 
 ## Running it
 
 Open `index.html`. That is all — there is no toolchain.
 
-Deployed as a static site it also works offline and installs to a home screen (service worker +
-web manifest). On iOS: Share → Add to Home Screen.
+Hosted on Cloudflare Workers at https://ledger.arch-coverage.workers.dev: `npx wrangler deploy`
+from this folder. `.assetsignore` keeps the repo internals and every `.json` off the site.
+The older Vercel address still serves the same files from GitHub pushes, and `vercel.json`
+sends its `/api/chart` to Cloudflare.
+
+It works offline and installs to a home screen (service worker + web manifest). On iOS:
+Share → Add to Home Screen. Bump `CACHE` in `sw.js` on each release.
 
 ## Data
 
 - **Export backup** writes a `ledger-<date>.json` file.
 - **Import** reads one back, on any device.
-- There is no sync. One device is the source of truth; move the JSON file to the others.
+- **Sync** (optional): a random code mirrors the ledger to one row in Supabase; enter the same
+  code on another device to link it. Each device checks the cloud when it opens, when it comes
+  back on screen and when it reconnects, and sends nothing it has not checked against. Edits are
+  sent when the app is hidden. If both a device and the cloud changed, the newer cloud copy is
+  shown and the device's own copy is kept aside, one tap away. Other tabs pick up each other's
+  saves. Reset clears this browser only and unlinks its sync code.
 - `*.json` is gitignored so a backup can never be committed by accident.
 
 ## Tests
 
 The money and date logic has assertions built in. Open `index.html?test` and read the console —
 every line should start with `ok:`. It covers month-end clamping, statement-cycle boundaries,
-envelope coverage, rounding, and schema migration.
+envelope coverage, rounding, schema migration, sync decisions, reordering, moving money,
+top-ups and sums in money fields.

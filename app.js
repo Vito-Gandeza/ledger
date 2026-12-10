@@ -717,7 +717,10 @@ $("#importFile").onchange = async e=>{
   catch(err){ alert("Import failed: " + err.message); }
   e.target.value = "";
 };
-$("#resetBtn").onclick = async ()=>{ if(await sheetConfirm("Erase everything stored in this browser? Synced devices keep their copy.", "Erase")){ S = blank(); save(); render(); } };
+// Unlinks sync first, or the empty ledger would be pushed and every other device would take it.
+$("#resetBtn").onclick = async ()=>{ if(await sheetConfirm("Erase everything stored in this browser? Synced devices keep their copy.", "Erase")){
+  ["syncCode","syncStamp","syncHash","ledgerConflict"].forEach(k => localStorage.removeItem(k));
+  S = blank(); undoStack = []; save(); render(); } };
 
 // ---------- size: a wide screen shows more at a smaller scale (the phone layout is left alone) ----------
 const ZOOMS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
@@ -756,7 +759,7 @@ function setTab(t){
   document.title = t === "today" ? "Ledger" : `${TABS[t]} · Ledger`;
   document.querySelectorAll("#tabs a").forEach(a=>{ if(a.dataset.tab===t) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
   try{ localStorage.setItem("tab", t); }catch(e){}
-  if(t === "camera" && typeof renderCash === "function" && document.body.dataset.state === "ready") renderCash();
+  if(t === "camera" && document.body.dataset.state === "ready"){ renderCamera(); renderCash(); }
   if(moved) scrollTo(0, 0);
 }
 const tabFromHash = () => (location.hash.match(/^#\/(\w+)/) || [])[1];
@@ -824,6 +827,19 @@ function demo(){
   ok(cycleFor("2026-08-05",9,19).due==="2026-08-19", "buy before the 9th bills this month");
   ok(cycleFor("2026-08-09",9,19).due==="2026-09-19", "buy on the 9th rolls to next statement");
   ok(cycleFor("2026-12-20",9,19).due==="2027-01-19", "cycle rolls across the year");
+  ok(cycleFor("2026-08-10",25,5).stmt==="2026-08-25" && cycleFor("2026-08-10",25,5).due==="2026-09-05", "billed the 25th, due the 5th: due next month");
+  ok(cycleFor("2026-08-26",25,5).due==="2026-10-05", "after the 25th it is the next statement, due the month after");
+  ok(cycleFor("2026-02-10",31,15).stmt==="2026-02-28" && cycleFor("2026-02-10",31,15).due==="2026-03-15", "billed the 31st is the last day in a short month");
+  {
+    const c = {id:"Z",freq:"card",limit:9000,sDay:25,dDay:5,purchases:[{id:"p",date:"2026-08-10",label:"x",amount:100}],
+      items:[{due:"2026-08-05",stmt:"2026-08-25",amount:100,paid:true}]};
+    ok(rebuildCard(c).items[0].due==="2026-09-05" && c.items[0].paid, "a statement marked paid stays paid when its due date is corrected");
+  }
+  ok(syncPlan(null, "", false)==="push", "sync: a fresh code gets this device's data");
+  ok(syncPlan({updated_at:"a"}, "a", false)==="keep" && syncPlan({updated_at:"a"}, "a", true)==="push", "sync: cloud unchanged, send only unsent edits");
+  ok(syncPlan({updated_at:"b"}, "a", false)==="adopt", "sync: cloud newer, nothing unsent here: take the cloud copy");
+  ok(syncPlan({updated_at:"b"}, "a", true)==="conflict", "sync: both changed: a conflict, never a silent overwrite");
+  ok(calc("0500")===500 && calc("1,000.05")===1000.05 && calc("0.5+0.25")===0.75, "money fields read leading zeros and decimals");
 
   const save0 = S;
   S = {v:DATA_V, log:[], accounts:[

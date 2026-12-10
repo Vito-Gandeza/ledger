@@ -298,11 +298,12 @@ function renderCash(){
   $("#cashHelpVal").textContent = `${hp.pct}% · ${camPhp(cs.helpAmt)}`;
   $("#cashHelpNote").innerHTML = hp.on ? `${who} pays <b>${camPhp(cs.helpAmt)}</b> straight to the seller${hp.date ? ` on ${cashDn(hp.date)}` : " (set the day)"}. <b>Your part is ${camPhp(cs.target)}</b>: your wallets first, a loan only for what they can't safely cover.` : "";
 
-  // -- the old A6400 plan still sits in Loans and still counts
+  // -- a BillEase plan added from the other mode still sits in Loans and still counts
   const banner = [];
   if(S.camera && S.camera.committed && loan(S.camera.loanId)){
     const L0 = loan(S.camera.loanId), nx = unpaid(L0)[0];
-    banner.push(`<div class="cashnote"><div><b>The Sony A6400 plan is still in your Loans.</b> It takes ${nx ? camPhp(nx.amount) : "its payment"} ${L0.freq === "week" ? "every week" : "each time"} and is counted in everything below. If you've dropped it, remove it.</div><button class="btn mini" data-cash-dropa>Remove the A6400 plan</button></div>`);
+    const nm = esc(camOf().name);
+    banner.push(`<div class="cashnote"><div><b>The ${nm} BillEase plan is still in your Loans.</b> It takes ${nx ? camPhp(nx.amount) : "its payment"} ${L0.freq === "week" ? "every week" : "each time"} and is counted in everything below. If you've dropped it, remove it.</div><button class="btn mini" data-cash-dropa>Remove that plan</button></div>`);
   }
   if(!A) banner.push(`<div class="cashnote"><div><b>No weekly allowance is set.</b> Without one nothing below counts any income.</div><button class="btn mini" data-cam-allow>Set it up</button></div>`);
   $("#cashBanner").innerHTML = banner.join("");
@@ -775,9 +776,9 @@ $("#camCashWrap")?.addEventListener("click", async e => {
     S.accounts.forEach(a => { if(cs.loanIds.includes(a.loanId)) a.loanId = ""; });
     logIt("Removed the camera cash loans"); cashSet({committed:false, loanIds:[]});
   }
-  if(t.hasAttribute("data-cash-dropa") && await sheetConfirm("Remove the Sony A6400 plan from Loans? Payments you marked paid go with it.", "Remove")){
+  if(t.hasAttribute("data-cash-dropa") && await sheetConfirm(`Remove the ${camOf().name} BillEase plan from Loans? Payments you marked paid go with it.`, "Remove")){
     const id = S.camera.loanId; S.loans = S.loans.filter(x => x.id !== id); S.accounts.forEach(a => { if(a.loanId === id) a.loanId = ""; });
-    logIt("Removed the Sony A6400 plan from loans"); camSet({loanId:"", committed:false});
+    logIt(`Removed the ${camOf().name} BillEase plan from loans`); camSet({loanId:"", committed:false});
   }
   if(t.dataset.cashPct != null) cashHelpSet({pct:+t.dataset.cashPct});
   if(t.dataset.cashDelay != null){ cashMsg = ""; cashSet({delay:+t.dataset.cashDelay}); }

@@ -1,6 +1,7 @@
 # Never commit personal financial data — backups belong outside this repo.
 # (manifest.webmanifest is not .json, so it is unaffected.)
 *.json
+!vercel.json
 ledger-*.json
 
 .DS_Store

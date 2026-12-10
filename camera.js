@@ -129,6 +129,9 @@ const camMonth = ym => new Date(ym + "-01T00:00:00").toLocaleDateString("en-PH",
 // ---------- drawing ----------
 function renderCamera(){
   const root = document.querySelector('[data-view="camera"]'); if(!root) return;
+  // Like renderCash: worked out only while the tab is open (switching to it draws it), so an edit
+  // on any other tab doesn't pay for a full simulation.
+  if(document.body.dataset.tab !== "camera") return;
   const c = camOf(), done = c.committed, L = done ? loan(c.loanId) : null;
   const Breal = camBase(done ? c.loanId : ""), WI = wiActive(), scen = WI.length > 0, planOn = wiPlanOn();
   let B = planOn ? camBaseWith(Breal, WI) : Breal; const P = camPlan(c);

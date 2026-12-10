@@ -37,10 +37,14 @@ function gen(start, count, freq, amount){
 }
 // Credit-card cycle: a purchase on or after the statement day lands on NEXT month's statement.
 // Buy Aug 05 (sDay 9) -> billed Aug 09, due Aug 19. Buy Aug 11 -> billed Sep 09, due Sep 19.
+// A due day at or before the statement day falls in the month after (billed 25th, due 5th).
+// Days past a month's end are its last day: billed on the 31st is the 28th in February.
 function cycleFor(date, sDay, dDay){
+  const lastDay = m => new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate();
+  const on = (m, d) => dayOf(m, Math.min(d, lastDay(m)));
   let m = date.slice(0,7) + "-01";
-  if(+date.slice(8,10) >= sDay) m = addMonths(m,1);
-  return {stmt: dayOf(m,sDay), due: dayOf(m,dDay)};
+  if(+date.slice(8,10) >= Math.min(sDay, lastDay(m))) m = addMonths(m,1);
+  return {stmt: on(m, sDay), due: on(dDay > sDay ? m : addMonths(m,1), dDay)};
 }
 // A card's statements are derived from its purchases, so they can never drift apart.
 // ---------- what a loan costs ----------
@@ -80,12 +84,12 @@ function loanAPR(L, principal){
 function rebuildCard(L){
   // Carry the whole previous row forward, not just its paid flag — it also holds where the
   // payment came from, which is what lets "mark unpaid" put the money back.
-  const prev = Object.fromEntries((L.items||[]).map(i=>[i.due, i]));
+  const prev = Object.fromEntries((L.items||[]).flatMap(i=>[[i.due, i], ...(i.stmt ? [["s"+i.stmt, i]] : [])]));
   const by = new Map();
   for(const p of L.purchases){
     const c = cycleFor(p.date, L.sDay, L.dDay);
     if(!by.has(c.due)){
-      const was = prev[c.due];
+      const was = prev[c.due] || prev["s"+c.stmt];
       by.set(c.due, {due:c.due, stmt:c.stmt, amount:0, paid:!!was?.paid,
         ...(was?.paidFrom ? {paidFrom:was.paidFrom, paidAmt:r2(was.paidAmt)} : {}),
         ...(was?.carryId  ? {carryId:was.carryId} : {})});
@@ -398,67 +402,102 @@ const save = () => { if(DEMO) return; try{ localStorage.setItem("ledger", JSON.s
 const SUPA_URL = "https://fzdaszlzelrtsrzffpnm.supabase.co";
 const SUPA_KEY = "sb_publishable_L3ygAIqbM71V1Hnm_c56xQ_MlQW_oTH";
 const syncCode = () => DEMO ? "" : localStorage.getItem("syncCode") || "";
-const rpc = (fn, body) => fetch(`${SUPA_URL}/rest/v1/rpc/${fn}`, {
-  method:"POST",
+const rpc = (fn, body, keepalive) => fetch(`${SUPA_URL}/rest/v1/rpc/${fn}`, {
+  method:"POST", keepalive:!!keepalive,
   headers:{ "content-type":"application/json", apikey:SUPA_KEY, authorization:`Bearer ${SUPA_KEY}` },
   body: JSON.stringify(body),
 }).then(r=>{ if(!r.ok) throw new Error("sync request failed ("+r.status+")"); return r.json(); });
 
 let syncTimer = null;
-// Nothing may be pushed until the boot pull has settled. render() runs the moment the
-// script does, which queued a push of whatever this device had in localStorage 1200ms
-// later — and on a connection slower than that, the push landed FIRST and overwrote
-// newer cloud data with this device's stale copy. That is how a section added or edited
-// on one device would silently vanish everywhere: last-write-wins, and the stale device
-// happened to write last. The push now waits for the pull it was racing.
-let syncReady = false;
+// Nothing may be pushed until a pull has succeeded: a copy that has not seen the cloud could
+// be days old, and pushing it would overwrite whatever the other device did since.
+let syncReady = false, syncBusy = false;
 function setSyncNote(t){ const el = $("#syncNote"); if(el) el.textContent = t; }
 
-async function pushCloud(){
-  const code = syncCode(); if(!code) return;
+// "What was last in sync" is a fingerprint of the JSON, kept across reloads, so a reload with
+// nothing new sends nothing, and an edit that never reached the cloud is still known about.
+const fp = str => { let h = 0x811c9dc5; for(let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+const unsent = () => fp(JSON.stringify(S)) !== localStorage.getItem("syncHash");
+const markSynced = json => localStorage.setItem("syncHash", fp(json));
+
+async function pushCloud(keepalive){
+  const code = syncCode(); if(!code || !syncReady) return;
+  const json = JSON.stringify(S);
   setSyncNote("Syncing…");
   try{
-    const stamp = await rpc("ledger_push", { p_code:code, p_data:S });
-    localStorage.setItem("syncStamp", stamp);
+    const stamp = await rpc("ledger_push", { p_code:code, p_data:S }, keepalive && json.length < 60000);
+    localStorage.setItem("syncStamp", stamp); markSynced(json);
     setSyncNote("Synced just now");
-  } catch(e){ console.warn(e); setSyncNote("Sync failed — will retry"); }
+  } catch(e){ console.warn(e); setSyncNote("Not synced yet — will send when back online"); }
 }
 // Waits for a clean, settled frame before a big DOM rewrite lands — mutating mid
 // momentum-scroll is what was producing the smeared/ghosted text on iPhone.
 const renderNextFrame = ()=> requestAnimationFrame(()=> requestAnimationFrame(render));
 
-// Runs once on boot: if another device pushed since our last known sync stamp,
-// adopt the cloud copy. Simple last-write-wins — fine for one person's own devices,
-// not built for two people editing the same code at the same moment.
+// What to do with the cloud copy. stamp: when we last saw it. unsentHere: edits this device
+// has not sent. Both sides changed is a conflict: the cloud wins, this device's copy is kept aside.
+function syncPlan(row, stamp, unsentHere){
+  if(!row) return "push";                                   // a fresh code with nothing on it
+  if(row.updated_at === stamp) return unsentHere ? "push" : "keep";
+  return unsentHere ? "conflict" : "adopt";
+}
+// Runs on boot, whenever the app comes back to the screen, and when the connection returns.
+// Last-write-wins between one person's devices, but never blind: it looks before it writes.
 async function bootSync(){
   const code = syncCode(); if(!code){ syncReady = true; return; }
+  if(syncBusy) return; syncBusy = true;
   setSyncNote("Checking sync…");
-  // Anything edited while the pull is in flight still has to reach the cloud, but a boot
-  // that changed nothing must not write: a pointless push bumps updated_at and makes
-  // every other device think it is behind.
-  const atBoot = JSON.stringify(S);
-  let adopted = false;
   try{
     const row = await pullCloud(code);
-    if(row && row.updated_at !== localStorage.getItem("syncStamp")){
-      S = migrate(row.data); localStorage.setItem("syncStamp", row.updated_at);
-      logIt("Synced newer data from another device"); adopted = true; autoDay = "";
-    } else if(!row){
-      await pushCloud(); // brand-new code with nothing on it yet
+    // First run after this check was added: there is no fingerprint yet, so nothing here can be
+    // told apart as unsent. Treat this copy as the synced one rather than cry conflict.
+    if(localStorage.getItem("syncHash") === null) markSynced(JSON.stringify(S));
+    const plan = syncPlan(row, localStorage.getItem("syncStamp"), unsent());
+    syncReady = true;
+    if(plan === "adopt" || plan === "conflict"){
+      if(plan === "conflict") localStorage.setItem("ledgerConflict", JSON.stringify(S));
+      S = migrate(row.data); localStorage.setItem("syncStamp", row.updated_at); markSynced(JSON.stringify(S));
+      // the undo history belongs to the copy that was just replaced
+      undoStack = []; autoDay = "";
+      renderNextFrame();
+      if(plan === "conflict") setTimeout(() => window.toast?.("Your other device changed things while this one had unsent edits. Showing the newer copy.",
+        {ms:12000, action:{label:"Use this device's", run:restoreConflict}}), 600);
+      else setSyncNote("Updated from your other device");
+    } else {
+      if(plan === "push") await pushCloud();
+      setSyncNote("Synced across your devices");
     }
-  } catch(e){ console.warn("sync check failed", e); }
-  // Set even when the pull failed, or an offline start would block syncing for the
-  // whole session.
-  syncReady = true;
-  if(adopted) return renderNextFrame();
-  setSyncNote("Synced across your devices");
-  if(JSON.stringify(S) !== atBoot) queuePush();
+  } catch(e){
+    console.warn("sync check failed", e);
+    setSyncNote("Offline — changes are kept here and sent later");
+  } finally { syncBusy = false; }
+}
+function restoreConflict(){
+  const raw = localStorage.getItem("ledgerConflict"); if(!raw) return;
+  S = migrate(JSON.parse(raw)); localStorage.removeItem("ledgerConflict");
+  logIt("Kept this device's version over the other device's"); render();
 }
 // Debounced: typing several edits in a row should send one request, not one per keystroke.
+// Nothing is sent when nothing changed since the last sync.
 function queuePush(){
-  if(!syncCode() || !syncReady) return;
+  if(!syncCode() || !syncReady || !unsent()) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(pushCloud, 1200);
+}
+if(!DEMO){
+  // Closing or hiding the app must not strand an edit still waiting out the debounce.
+  const flush = () => { if(syncTimer){ clearTimeout(syncTimer); syncTimer = null; pushCloud(true); } };
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "hidden") flush();
+    else if(syncCode()) bootSync();          // back on screen: someone may have changed things elsewhere
+  });
+  addEventListener("online", () => { if(syncCode()) bootSync(); });
+  // Another tab of this app saved: take its copy, or the next edit here would overwrite it.
+  addEventListener("storage", e => {
+    if(e.key !== "ledger" || !e.newValue) return;
+    try{ S = migrate(JSON.parse(e.newValue)); undoStack = []; renderNextFrame(); }catch(err){}
+  });
 }
 async function pullCloud(code){
   const [row] = await rpc("ledger_pull", { p_code:code });
@@ -480,7 +519,7 @@ async function setupSync(){
       const row = await pullCloud(code);
       localStorage.setItem("syncCode", code); syncReady = true;
       if(row){ localStorage.setItem("syncStamp", row.updated_at);
-        S = migrate(row.data); logIt("Pulled data from sync"); autoDay = ""; renderNextFrame(); }
+        S = migrate(row.data); markSynced(JSON.stringify(S)); undoStack = []; autoDay = ""; renderNextFrame(); }
       else await pushCloud(); // brand-new code with nothing on it yet: seed it with what's here
       renderSyncBtn();
     } catch(e){ alert("Could not reach sync: "+e.message); }
@@ -510,13 +549,12 @@ const unpaid = L => (L.items||[]).filter(i=>!i.paid);
 const LOG_MAX = 600;
 const logIt = t => { S.log.unshift({id:uid(), t, when:new Date().toISOString()}); S.log = S.log.slice(0,LOG_MAX); window.sfx?.log(t); };
 
-function duesOf(days, L){
+function dues(days, L){
   const out = [];
   for(const x of (L?[L]:S.loans)) for(const it of (x.items||[]))
     if(!it.paid && daysTo(it.due) <= days) out.push({L:x, it});
   return out.sort((a,b)=> a.it.due < b.it.due ? -1 : 1);
 }
-const dues = (days, L) => duesOf(days, L);
 
 // How far this envelope's balance stretches down its own schedule.
 function coverage(env){
@@ -600,7 +638,8 @@ function fundEnv(env, amt, srcs){
 // Money fields do sums: 1200+350, 3*450, 10000/3. Only digits, the four operators, brackets and
 // a decimal point get through the filter, so the expression can be nothing else. null = not a number.
 function calc(raw){
-  const s = String(raw ?? "").replace(/[₱,\s]/g, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
+  // leading zeros go first: strict mode reads 0500 as a broken octal number
+  const s = String(raw ?? "").replace(/[₱,\s]/g, "").replace(/[x×]/gi, "*").replace(/÷/g, "/").replace(/(^|[^\d.])0+(?=\d)/g, "$1");
   if(s === "") return "";
   if(!/^[\d.+\-*/()]+$/.test(s)) return null;
   try{ const v = Function(`"use strict";return (${s})`)(); return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; }

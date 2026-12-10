@@ -1,6 +1,7 @@
 // Cloudflare Worker: the static app is served straight from the assets; only /api/chart runs here.
-// Same contract as api/chart.js (the Vercel function): GET /api/chart?s=VOO,VTI
-// shortcut: duplicates api/chart.js's fetch logic; delete that file once Vercel is retired.
+// GET /api/chart?s=VOO,VTI  ->  {VOO:{name,price,chg,high52,low52,t:[],c:[]}, VTI:{error}}
+// Yahoo's chart API refuses browser calls (no CORS header), so it has to be called from here.
+// Local: npx wrangler dev (serves the site and this endpoint together).
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 async function one(sym){
@@ -27,13 +28,20 @@ async function chart(url){
   const out = {};
   await Promise.all(syms.map(async s => { try { out[s] = await one(s); } catch(e){ out[s] = { error: "fetch failed" }; } }));
   // Delayed quotes anyway; a 10-minute edge cache keeps Yahoo from rate-limiting us.
-  return Response.json(out, { headers: { "cache-control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+  return Response.json(out, { headers: { "cache-control": "public, max-age=600" } });
 }
 
 export default {
-  async fetch(req, env){
+  async fetch(req, env, ctx){
     const url = new URL(req.url);
-    if(url.pathname === "/api/chart") return chart(url);
-    return env.ASSETS.fetch(req);
+    if(url.pathname !== "/api/chart") return env.ASSETS.fetch(req);
+    // A worker's own responses are not cached at the edge by their headers alone; keep each
+    // answer for 10 minutes here so Yahoo is asked at most that often per set of tickers.
+    const cache = caches.default, key = new Request(url.toString());
+    let res = await cache.match(key);
+    if(!res){ res = await chart(url); if(res.ok) ctx.waitUntil(cache.put(key, res.clone())); }
+    // The older Vercel address redirects its /api/chart here, so the invest page there still gets prices.
+    res = new Response(res.body, res); res.headers.set("access-control-allow-origin", "*");
+    return res;
   },
 };

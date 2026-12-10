@@ -10,14 +10,16 @@ toastEl.className = "toast"; toastEl.setAttribute("role", "status"); toastEl.set
 document.body.append(toastEl);
 let toastT = 0;
 function toast(text, opt = {}){
-  toastEl.innerHTML = `<span class="tt">${esc(text)}</span>${opt.undo ? `<button type="button" class="tundo">Undo</button>` : ""}`;
+  const act = opt.action || (opt.undo ? {label:"Undo", run:() => { undo(); window.sfx?.play("remove"); }} : null);
+  toastEl.innerHTML = `<span class="tt">${esc(text)}</span>${act ? `<button type="button" class="tundo">${esc(act.label)}</button>` : ""}`;
   toastEl.classList.toggle("bad", !!opt.bad);
   const u = toastEl.querySelector(".tundo");
-  if(u) u.onclick = () => { hideToast(); undo(); window.sfx?.play("remove"); };
+  if(u) u.onclick = () => { hideToast(); act.run(); };
   // re-show from the start, so a second toast is noticed
   toastEl.classList.remove("show"); void toastEl.offsetWidth; toastEl.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(hideToast, opt.ms || (opt.undo ? 5500 : 4000));
 }
+window.toast = toast;
 const hideToast = () => toastEl.classList.remove("show");
 toastEl.addEventListener("pointerenter", () => clearTimeout(toastT));
 toastEl.addEventListener("pointerleave", () => { toastT = setTimeout(hideToast, 2500); });
