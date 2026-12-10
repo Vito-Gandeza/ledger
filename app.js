@@ -1416,6 +1416,12 @@ function demo(){
     ok(cashSplitPart(hc, 30) === 45500 && cashSplitPart(hc, 70) === 19500, "the split table works out your part for each share");
     S.cash = {target:65000, help:{on:false, pct:50, date:addDays(today(), 25)}};
     ok(cashOf().target === 65000 && cashOf().d0 === 0, "switched off, the whole price is yours and you buy today");
+    // you set limits, the search sets amounts: no loan under the smallest worth taking, no term ruled out
+    S.cash = {minLoan:5000, lenders:{billease:{skip:[4, 5]}}};
+    const lim = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:cashOf().ownMax, refine:true, arrAt:-1, arrAmt:0});
+    ok(lim.best.parts.every(p => p.amt >= 5000) && lim.best.parts.every(p => p.k !== "billease" || p.term === 6), "the best mix keeps to the smallest loan and the terms allowed", lim.best.parts);
+    S.cash = {custom:true, mix:{lazada:{amt:15000, term:6}}};
+    ok(cashOf().custom === false, "an old hand-set mix is ignored: the mix is always worked out");
     S = S0;
   }
   // --- the camera plan walks the days: a dip between two paydays is found ---

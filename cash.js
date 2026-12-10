@@ -14,7 +14,7 @@ const CASH_KEYS = ["lazada", "atome", "billease"];
 let cashQid = 0;
 const cashQ = (lender, amount, term, pay) => ({id:"q" + (++cashQid), lender, amount, term, pay});
 const CASH_DEF = {
-  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownCap:null, wallets:{}, custom:false, delay:0, cushion:0,
+  item:"Fujifilm X-T3 + XF 18-55mm", target:45000, ownCap:null, wallets:{}, custom:false, delay:0, cushion:0, minLoan:3000,
   lenders:{
     lazada:{name:"Lazada", per:"month", on:true, max:15000, ranges:{}},
     // Atome only offers 9 months above PHP 20,000, and 6 months up to it; the 30,000 ceiling is a guess
@@ -65,7 +65,8 @@ function cashOf(){
   c.ownCap = s.ownCap != null && s.ownCap !== "" ? Math.max(0, r2(s.ownCap)) : (s.ownMax > 0 ? r2(s.ownMax) : null);
   c.ownMax = Math.max(0, Math.floor(Math.min(c.pool, c.ownCap == null ? Infinity : c.ownCap) / 100) * 100);
   c.cushion = Math.max(0, r2(c.cushion));
-  c.custom = !!s.custom;
+  c.minLoan = Math.max(0, Math.round((+c.minLoan || 0) / 100) * 100);
+  c.custom = false; // the mix is always worked out; you set the limits, not the amounts
   c.loanIds = (Array.isArray(c.loanIds) ? c.loanIds : []).filter(id => loan(id));
   c.committed = !!c.committed && c.loanIds.length > 0;
   c.item = String(c.item || "").trim() || CASH_DEF.item;
@@ -81,22 +82,24 @@ function cashSet(patch, soft){
 // limits, the wallets, the cushion and the day the cash arrives. Editing makes it yours; one tap goes back.
 const CASH_SPARE = 2000;
 let cashMixNow = null, cashBestSig = "", cashBestRes = null, cashSafestRes = null, cashWaitText = "";
-const cashSetMix = (k, patch, soft) => { const base = cashMixNow || cashOf().mix; cashSet({custom:true, mix:{...base, [k]:{...base[k], ...patch}}}, soft); };
-const cashSigOf = (cs, B, arrAt, arrAmt) => JSON.stringify([cs.target, cs.cushion, cs.ownMax, cs.d0, cs.quotes, cs.lenders, B.liq0,
+const cashSigOf = (cs, B, arrAt, arrAmt) => JSON.stringify([cs.target, cs.cushion, cs.minLoan, cs.ownMax, cs.d0, cs.quotes, cs.lenders, B.liq0,
   B.inn.reduce((s, v) => s + v, 0), B.oth.reduce((s, v) => s + v, 0), B.cam.reduce((s, v) => s + v, 0), arrAt, arrAmt]);
 
 // ---------- what a quote means ----------
 const cashN = (cs, k, term) => cs.lenders[k].per === "week" ? term * 4 : term;
-function cashTerms(cs, k){
+function cashTermsAll(cs, k){
   return [...new Set((cs.quotes || []).filter(x => x.lender === k && x.amount > 0 && x.pay > 0).map(x => +x.term))].sort((a, b) => a - b);
 }
+// the terms the search may use: the quoted ones you haven't ruled out
+const cashTerms = (cs, k) => cashTermsAll(cs, k).filter(t => !((cs.lenders[k] || {}).skip || []).includes(t));
 function cashMult(cs, k, term){
   const q = cs.quotes.filter(x => x.lender === k && +x.term === +term && x.amount > 0 && x.pay > 0).pop();
   return q ? q.pay * cashN(cs, k, term) / q.amount : 0;
 }
 function cashRange(cs, k, term){
   const L = cs.lenders[k], r = L.ranges[term] || [1000, L.max];
-  return [Math.max(100, r[0]), Math.min(r[1], L.max)];
+  // a loan smaller than minLoan isn't worth another app, another due date and its fees
+  return [Math.max(100, r[0], cs.minLoan || 0), Math.min(r[1], L.max)];
 }
 const cashValid = (cs, k, term, amt) => { const [lo, hi] = cashRange(cs, k, term); return amt >= lo && amt <= hi && cashMult(cs, k, term) > 0; };
 function cashPay(cs, k, amt, term){
@@ -245,16 +248,15 @@ let cashSig = "", cashTok = 0, cashTermsSig = "", cashRealSig = "", cashRealRes 
 function cashBuildMix(){
   const el = $("#cashMix"); if(!el || el.dataset.built) return;
   el.dataset.built = "1";
-  el.innerHTML = CASH_KEYS.map(k => `<div class="lend" data-k="${k}">
+  el.innerHTML = `<div class="lend lendtop"><div class="downrow"><label class="eyebrow" for="cashMinLoan" style="margin:0">Smallest loan worth taking</label><input id="cashMinLoan" type="number" inputmode="numeric" min="0" step="500"></div>
+      <p class="sub">Each loan is another app, due date and fee, so the best mix won't split off anything smaller than this.</p></div>` + CASH_KEYS.map(k => `<div class="lend" data-k="${k}">
       <div class="lend-h"><label class="switch" style="margin:0"><input type="checkbox" data-on="${k}"><span class="sl" aria-hidden="true"></span><span class="lb"><b id="lname-${k}"></b></span></label>
         <button type="button" class="btn mini ghost" data-limits="${k}">Limits</button></div>
       <div class="lend-body">
-        <div class="downrow"><label class="eyebrow" for="amt-${k}" style="margin:0">Borrow</label><input id="amt-${k}" type="number" inputmode="numeric" min="0" step="100"></div>
-        <input id="rng-${k}" type="range" min="0" step="100" aria-label="Amount to borrow" style="width:100%">
-        <div class="sliderends"><span>&#8369;0</span><span id="rmax-${k}"></span></div>
-        <div class="seg" role="radiogroup" id="terms-${k}" aria-label="Months to pay"></div>
-        <p class="sub lend-line" id="line-${k}"></p>
-      </div></div>`).join("") + `<div class="mixfoot" id="mixfoot"></div>`;
+        <div class="downrow"><label class="eyebrow" for="max-${k}" style="margin:0">Most they'll lend me</label><input id="max-${k}" type="number" inputmode="numeric" min="0" step="100"></div>
+        <div class="termrow"><span class="eyebrow">Terms I'd take</span><span class="tchips" id="terms-${k}" role="group" aria-label="Terms I'd take"></span></div>
+      </div>
+      <div class="lend-res" id="line-${k}"></div></div>`).join("") + `<div class="mixfoot" id="mixfoot"></div>`;
 }
 
 function renderCash(){
@@ -310,9 +312,9 @@ function renderCash(){
   if(!done && sigNow !== cashBestSig){
     cashBestSig = sigNow; cashWaitText = "";
     cashBestRes = cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt});
-    // the safer mix: the cheapest one that keeps CASH_SPARE more than the cushion; if none can, the one that leaves the most
+    // the safer mix: the cheapest one that keeps CASH_SPARE more than the cushion (offered as a higher cushion)
     const sr = cashSolve({...cs, cushion:cs.cushion + CASH_SPARE}, B, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt});
-    cashSafestRes = sr && sr.safe ? sr : cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:false, arrAt, arrAmt, safest:true});
+    cashSafestRes = sr && sr.safe ? sr : null;
   }
   let mixNow = cs.mix;
   if(live && cashBestRes && cashBestRes.best){
@@ -320,41 +322,40 @@ function renderCash(){
     for(const p of cashBestRes.best.parts) mixNow[p.k] = {amt:p.amt, term:p.term};
   }
   cashMixNow = mixNow;
-  $("#cashMixNote").textContent = done ? "" : live ? "The best mix. Change anything to make it your own." : "Your own mix";
+  $("#cashMixNote").textContent = done ? "" : "The best mix is worked out from these";
 
-  // -- the mix editor
+  // -- the lenders: you set what each will do, the search decides how much to take from each
   const sumAmt = CASH_KEYS.reduce((s, k) => s + (cs.lenders[k].on ? mixNow[k].amt : 0), 0);
-  const termsSig = JSON.stringify(CASH_KEYS.map(k => cashTerms(cs, k)));
+  const own = cs.target - sumAmt;
+  setV("#cashMinLoan", cs.minLoan); $("#cashMinLoan").disabled = done;
   CASH_KEYS.forEach(k => {
-    const L = cs.lenders[k], m = mixNow[k], terms = cashTerms(cs, k);
+    const L = cs.lenders[k], m = mixNow[k], all = cashTermsAll(cs, k), allowed = cashTerms(cs, k);
     $("#lname-" + k).textContent = L.name;
     document.querySelector(`[data-on="${k}"]`).checked = L.on;
-    const amtEl = $("#amt-" + k), rg = $("#rng-" + k);
-    rg.max = L.max; if(document.activeElement !== rg) rg.value = m.amt;
-    if(document.activeElement !== amtEl) amtEl.value = m.amt;
-    amtEl.max = L.max; $("#rmax-" + k).textContent = camPhp(L.max);
-    const tb = $("#terms-" + k);
-    if(cashTermsSig !== termsSig || !tb.children.length){
-      tb.innerHTML = terms.map(t => `<label><input type="radio" name="term-${k}" value="${t}"><span>${t} mo</span></label>`).join("");
-    }
-    tb.querySelectorAll("input").forEach(i => i.checked = +i.value === m.term);
+    const mx = $("#max-" + k); if(document.activeElement !== mx) mx.value = L.max;
+    $("#terms-" + k).innerHTML = all.length ? all.map(t => `<button type="button" class="tchip" data-term="${k}|${t}" aria-pressed="${allowed.includes(t)}" ${L.on && !done ? "" : "disabled"}>${t} mo</button>`).join("")
+      : `<span class="sub">No quotes yet: add one below.</span>`;
     const lend = document.querySelector(`.lend[data-k="${k}"]`); lend.classList.toggle("off", !L.on || done);
-    lend.querySelectorAll("input[type=number], input[type=range], input[type=radio]").forEach(i => i.disabled = !L.on || done);
+    lend.classList.toggle("used", L.on && m.amt > 0);
+    mx.disabled = !L.on || done;
     let line;
-    if(!L.on) line = "Not using this lender.";
-    else if(!(m.amt > 0)) line = "Not borrowing from here.";
-    else if(!cashValid(cs, k, m.term, m.amt)){ const [lo, hi] = cashRange(cs, k, m.term); line = `<span class="bad">${L.name} doesn't offer ${m.term} months for ${camPhp(m.amt)}: ${camPhp(lo)} to ${camPhp(hi)} only.</span>`; }
+    if(!L.on) line = `<span class="dim">Switched off. The best mix won't borrow from ${L.name}.</span>`;
+    else if(!allowed.length) line = `<span class="dim">No term to choose from, so ${L.name} is left out.</span>`;
+    else if(!(m.amt > 0)) line = `<span class="dim">Not needed: the best mix is cheaper without ${L.name}.</span>`;
     else {
       const pm = cashPay(cs, k, m.amt, m.term), n = cashN(cs, k, m.term), tot = pm * n, exact = cs.quotes.some(x => x.lender === k && +x.term === m.term && x.amount === m.amt);
-      line = `<b class="num">${money(pm)}</b> ${L.per === "week" ? "every week" : "a month"} for ${n} ${L.per === "week" ? "weeks" : "months"} · repay ${money(tot)} · interest ${money(tot - m.amt)} (${((tot / m.amt - 1) * 100).toFixed(1)}%)${exact ? "" : ' <span class="dim">· estimate from your quotes</span>'}`;
+      line = `<div class="lres-h"><span class="eyebrow">Best mix takes</span><b class="num">${camPhp(m.amt)}</b><span>over ${m.term} months</span></div>
+        <span class="sub"><b class="num">${money(pm)}</b> ${L.per === "week" ? "a week" : "a month"} × ${n} · repay ${money(tot)} · interest ${money(tot - m.amt)} (${((tot / m.amt - 1) * 100).toFixed(1)}%)${exact ? "" : " · estimated from your quotes"}</span>`;
     }
     $("#line-" + k).innerHTML = line;
   });
-  cashTermsSig = termsSig;
-  const own = cs.target - sumAmt, pct = cs.target ? Math.min(100, Math.round(sumAmt / cs.target * 100)) : 0;
-  const ofWhat = cs.helpAmt ? `your ${camPhp(cs.target)} part` : camPhp(cs.target);
-  $("#mixfoot").innerHTML = `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${cs.target}" aria-valuenow="${Math.min(sumAmt, cs.target)}" aria-label="Borrowed so far"><i style="width:${pct}%"></i></div>
-    <p class="sub">${camPhp(sumAmt)} borrowed of ${ofWhat}${own > 0 ? `, so <b>${camPhp(own)} would come from your wallets</b>${own > cs.pool ? ` <span class="bad">(the wallets switched on hold only ${camPhp(cs.pool)})</span>` : ""}` : own < 0 ? `, which is <b>${camPhp(-own)} more than the camera costs</b> (it stays in your wallets)` : ", the whole price"}.</p>`;
+  // how your part is covered, as one bar: each loan, then your wallets
+  const segs = CASH_KEYS.filter(k => cs.lenders[k].on && mixNow[k].amt > 0).map(k => ({n:cs.lenders[k].name, a:mixNow[k].amt, c:"s-" + k}));
+  if(own > 0) segs.push({n:"Your wallets", a:own, c:"s-own"});
+  const tot = Math.max(1, segs.reduce((t, s) => t + s.a, 0));
+  $("#mixfoot").innerHTML = cs.target > 0 ? `<div class="eyebrow">${cs.helpAmt ? `Your ${camPhp(cs.target)} part` : `The ${camPhp(cs.target)}`}, covered by</div>
+    <div class="stackbar" role="img" aria-label="${segs.map(s => `${s.n} ${camPhp(s.a)}`).join(", ")}">${segs.map(s => `<i class="${s.c}" style="width:${(s.a / tot * 100).toFixed(2)}%"></i>`).join("")}</div>
+    <div class="stackkey">${segs.map(s => `<span><i class="${s.c}"></i>${s.n} <b class="num">${camPhp(s.a)}</b></span>`).join("")}</div>` : `<p class="sub">${esc(cs.help.who)} covers the whole price.</p>`;
   $("#cashSecMix").hidden = done;
 
   // -- the walk
@@ -393,15 +394,11 @@ function renderCash(){
   const bestR = cashBestRes && cashBestRes.best, safeR = cashSafestRes && cashSafestRes.best;
   const partsTxt = ps => ps.map(p => `${cs.lenders[p.k].name} ${camPhp(p.amt)} over ${p.term} months`).join(" + ") + (ps.own > 0 ? ` + ${camPhp(ps.own)} of your own` : "");
   let notes = "";
-  if(!done && sumAmt && !anyBad){
-    const spare = R.min - cs.cushion;
-    if(ok && spare < 500) notes += `<p class="sub notep"><b>Only ${camPhp(spare)} to spare at the tightest point (${nice(camWhen(R.minDay))}).</b> Payments for amounts you weren't quoted are estimates, so a few hundred pesos of margin is worth keeping.${cs.cushion < 500 ? ` <button type="button" class="linkbtn" data-cash-cushion="500">Keep ₱500 spare</button>` : ""}</p>`;
-    if(live && bestR && safeR && bestR.min - cs.cushion < CASH_SPARE && safeR.min - bestR.min >= 200){
-      const sp = Object.assign(safeR.parts.map(p => ({...p})), {own:safeR.own});
-      notes += `<p class="sub notep">A safer mix leaves <b>${camPhp(safeR.min - cs.cushion)}</b> to spare for <b>${camPhp(safeR.interest - bestR.interest)}</b> more in interest: ${partsTxt(sp)}. <button type="button" class="linkbtn" data-cash-safe>Use the safer mix</button></p>`;
-    }
-    if(cs.custom && bestR && Math.abs((loansTotal - sumAmt) - bestR.interest) >= 50)
-      notes += `<p class="sub notep">The best mix would cost <b>${camPhp(bestR.interest)}</b> in interest and leave <b>${camPhp(bestR.min - cs.cushion)}</b> to spare. Yours costs <b>${camPhp(loansTotal - sumAmt)}</b> and leaves <b>${camPhp(R.min - cs.cushion)}</b>.</p>`;
+  if(!done && ok && !anyBad){
+    const spare = R.min - cs.cushion, keep = cs.cushion + CASH_SPARE;
+    if(spare < CASH_SPARE && bestR && safeR && safeR.min - bestR.min >= 200)
+      notes += `<p class="sub notep"><b>Only ${camPhp(spare)} to spare at the tightest point (${nice(camWhen(R.minDay))}).</b> Keeping at least ${camPhp(keep)} costs <b>${camPhp(safeR.interest - bestR.interest)}</b> more in interest: ${partsTxt(Object.assign(safeR.parts.map(p => ({...p})), {own:safeR.own}))}. <button type="button" class="linkbtn" data-cash-cushion="${keep}">Keep ${camPhp(keep)}</button></p>`;
+    else if(spare < 500) notes += `<p class="sub notep"><b>Only ${camPhp(spare)} to spare at the tightest point (${nice(camWhen(R.minDay))}).</b> Payments for amounts you weren't quoted are estimates, so a few hundred pesos of margin is worth keeping.</p>`;
   }
   // why only part of the wallet money is used
   const ownNote = live && bestR && bestR.own < cs.ownMax - 99 && sumAmt
@@ -412,7 +409,7 @@ function renderCash(){
     return `<div class="mixrow"><b>${L.name}</b><span class="num">${camPhp(m.amt)}</span><span>${m.term} months</span><span class="num">${money(pm)} ${L.per === "week" ? "a week" : "a month"}</span></div>`;
   });
   if(own > 0) mixRows.push(`<div class="mixrow own"><b>My wallets</b><span class="num">${camPhp(own)}</span><span></span><span class="dim">no interest</span></div>`);
-  const mixHTML = done || (!sumAmt && !(own > 0)) ? "" : `<div class="mixlist"><div class="eyebrow">${live ? "Best mix for your limits" : "Your own mix"}</div>${mixRows.join("")}</div>`;
+  const mixHTML = done || (!sumAmt && !(own > 0)) ? "" : `<div class="mixlist"><div class="eyebrow">Best mix for your limits</div>${mixRows.join("")}</div>`;
   $("#cashVerdict").innerHTML = `<div class="verdict">
     <div class="vmain">
       <div class="eyebrow">${esc(cs.item)} · ${camPhp(cs.price)} in cash${cs.helpAmt ? ` · ${who} pays ${camPhp(cs.helpAmt)}${hp.date ? ` on ${nice(hp.date)}` : ""}, your part ${camPhp(cs.target)}` : ""} ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
@@ -422,8 +419,7 @@ function renderCash(){
       ${notes}
       <div class="acts"><span class="pill ${pill[0]}">${pill[1]}</span>
         ${done ? `<button class="btn ghost bad" data-cash-remove>Remove these loans</button>`
-               : `${cs.custom ? `<button class="btn primary" data-cash-best>Back to the best mix</button>` : ""}
-                  <button class="btn ${ok && sumAmt && !anyBad ? "primary" : ""}" data-cash-commit ${sumAmt && !anyBad ? "" : "disabled"}>Add these loans to my ledger</button>`}</div>
+               : `<button class="btn ${ok && sumAmt && !anyBad ? "primary" : ""}" data-cash-commit ${sumAmt && !anyBad ? "" : "disabled"}>Add these loans to my ledger</button>`}</div>
       ${done ? "" : walletBar(cs, ownNote)}
     </div>
     <div class="vfig">
@@ -595,9 +591,9 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
     const base = solve(cs.delay, 0);
     let o = `<div class="cmprows">`;
     for(const v of opts){
-      const r = v === 0 ? base : solve(cs.delay, v);
-      const saved = r && base && r.safe && base.safe ? base.best.interest - r.best.interest : null;
       const isAll = v === all && v > 0, cur = isAll ? cs.ownCap == null : cs.ownCap === v;
+      const r = cur && liveBest ? liveBest : v === 0 ? base : solve(cs.delay, v);
+      const saved = r && base && r.safe && base.safe ? base.best.interest - r.best.interest : null;
       o += `<button type="button" class="cmprow ${cur ? "on" : ""}" data-cash-own="${isAll ? "all" : v}" aria-pressed="${cur}"><span class="cl"><b>${isAll ? "All my wallets" : v ? "Add up to " + camPhp(v) : "Loans only"}</b><span class="sub">${isAll ? "up to " + camPhp(v) : v ? "of your own money" : "borrow all of it"}</span></span><span class="cr">${rowOf(r, saved > 0.5 ? ` · saves <b class="ok num">${camPhp(saved)}</b>` : "")}</span></button>`;
     }
     oEl.innerHTML = o + `</div><p class="sub camnote" style="padding-top:12px">A little of your own money can avoid a longer, dearer loan. It only helps if your wallets can spare it, which is what the "least" figure checks. Tap one to cap what you'd add; "All my wallets" lets the best mix use whatever it can.</p>`;
@@ -654,9 +650,8 @@ function cashQuotesCard(cs){
 }
 
 // ---------- doing things ----------
-function cashBest(){ cashMsg = ""; cashSet({custom:false}); }
 function askLimits(k){
-  const cs = cashOf(), L = cs.lenders[k], terms = cashTerms(cs, k);
+  const cs = cashOf(), L = cs.lenders[k], terms = cashTermsAll(cs, k);
   const f = [{name:"on", label:"Use this lender", type:"select", value:L.on ? "1" : "0", options:[{v:"1", t:"Yes"}, {v:"0", t:"No, leave it out"}]},
              {name:"max", label:"Most they will lend you", type:"number", value:L.max, required:1}];
   terms.forEach(t => { const [lo, hi] = cashRange(cs, k, t); f.push({name:"lo" + t, label:`${t} months: smallest loan`, type:"number", value:lo}, {name:"hi" + t, label:`${t} months: largest loan`, type:"number", value:hi}); });
@@ -696,7 +691,7 @@ function cashCommit(){
     logIt(`Added ${L.name} cash loan ${camPhp(m.amt)}: ${camPhp(pm)} x ${n}`);
   }
   if(!ids.length) return;
-  cashMsg = ""; cashSet({committed:true, loanIds:ids, mix, custom:true});
+  cashMsg = ""; cashSet({committed:true, loanIds:ids, mix});
 }
 
 // ---------- events ----------
@@ -714,19 +709,21 @@ cashOn("#cashHelpPct", "input", e => { const cs = cashOf(), p = +e.target.value;
 cashOn("#cashHelpPct", "change", e => cashHelpSet({pct:+e.target.value}));
 document.querySelectorAll('input[name="cashDelay"]').forEach(i => i.addEventListener("change", () => { cashMsg = ""; cashSet({delay:+i.value}); }));
 document.querySelectorAll('input[name="camMode"]').forEach(i => i.addEventListener("change", () => camSet({mode:i.value})));
+const cashLender = (k, patch) => cashSet({lenders:{...(S.cash?.lenders || {}), [k]:{...(S.cash?.lenders?.[k] || {}), ...patch}}});
 const cashMixEl = $("#cashMix");
 if(cashMixEl){
-  cashMixEl.addEventListener("input", e => { const t = e.target; if(t.id && t.id.startsWith("rng-")){ cashMsg = ""; cashSetMix(t.id.slice(4), {amt:+t.value}, true); } });
   cashMixEl.addEventListener("change", e => {
     const t = e.target; cashMsg = "";
-    if(t.id && t.id.startsWith("amt-")){ const k = t.id.slice(4), max = cashOf().lenders[k].max; cashSetMix(k, {amt:Math.min(max, Math.max(0, Math.round((parseFloat(t.value) || 0) / 100) * 100))}); }
-    else if(t.name && t.name.startsWith("term-")) cashSetMix(t.name.slice(5), {term:+t.value});
+    if(t.id === "cashMinLoan") cashSet({minLoan:Math.max(0, parseFloat(t.value) || 0)});
+    else if(t.id && t.id.startsWith("max-")){ const k = t.id.slice(4); cashLender(k, {max:Math.max(0, Math.round((parseFloat(t.value) || 0) / 100) * 100)}); }
     else if(t.dataset && t.dataset.on){ const k = t.dataset.on, cs = cashOf(); cashSet({lenders:{...(S.cash?.lenders || {}), [k]:{...(S.cash?.lenders?.[k] || {}), on:t.checked}}}); }
   });
 }
 $("#camCashWrap")?.addEventListener("click", e => {
   const t = e.target.closest("button"); if(!t) return;
-  if(t.hasAttribute("data-cash-best")){ cashBest(); }
+  if(t.dataset.term){ const [k, tm] = t.dataset.term.split("|"), skip = (cashOf().lenders[k].skip || []).slice(), i = skip.indexOf(+tm);
+    if(i >= 0) skip.splice(i, 1); else skip.push(+tm);
+    cashLender(k, {skip}); }
   if(t.hasAttribute("data-cash-commit")) cashCommit();
   if(t.hasAttribute("data-cash-remove") && confirm("Remove these loans from your ledger? Payments you marked paid go with them.")){
     const cs = cashOf(); S.loans = S.loans.filter(x => !cs.loanIds.includes(x.id));
@@ -743,11 +740,6 @@ $("#camCashWrap")?.addEventListener("click", e => {
   if(t.dataset.cashWallet){ const w = {...((S.cash && S.cash.wallets) || {})}; w[t.dataset.cashWallet] = w[t.dataset.cashWallet] === false; cashSet({wallets:w}); }
   if(t.dataset.limits) askLimits(t.dataset.limits);
   if(t.hasAttribute("data-cash-cushion")) cashSet({cushion:+t.dataset.cashCushion});
-  if(t.hasAttribute("data-cash-safe") && cashSafestRes && cashSafestRes.best){
-    const mix = {}; for(const k of CASH_KEYS) mix[k] = {amt:0, term:cashOf().mix[k].term};
-    for(const p of cashSafestRes.best.parts) mix[p.k] = {amt:p.amt, term:p.term};
-    cashMsg = ""; cashSet({custom:true, mix});
-  }
   if(t.dataset.quoteAdd) askQuote(t.dataset.quoteAdd, null);
   if(t.dataset.quoteEdit){ const q = cashOf().quotes.find(x => x.id === t.dataset.quoteEdit); if(q) askQuote(q.lender, q); }
 });

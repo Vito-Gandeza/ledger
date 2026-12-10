@@ -669,7 +669,21 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .lend-body .seg label{flex:1 1 0}
 .lend-body .downrow input{width:150px}
 .lend-body input[type=range]{min-height:32px; padding:0; border:0; background:none; box-shadow:none; accent-color:var(--accent); cursor:pointer}
-.lend-line{line-height:1.45}
+.lend-res{padding:12px 14px; border-radius:12px; background:var(--sunk); line-height:1.45; display:grid; gap:4px}
+.lend.used .lend-res{background:color-mix(in srgb,var(--accent) 12%,var(--card))}
+.lres-h{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+.lres-h b{font-size:20px}
+.termrow{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap}
+.tchips{display:flex; gap:6px; flex-wrap:wrap}
+.tchip{min-height:34px; padding:6px 14px; border-radius:999px; border:1px solid var(--line-soft); background:none; color:var(--dim); font:inherit; font-weight:600; cursor:pointer}
+.tchip[aria-pressed="true"]{background:var(--fg); color:var(--bg); border-color:var(--fg)}
+.tchip:disabled{opacity:.5; cursor:default}
+.stackbar{display:flex; height:14px; border-radius:999px; overflow:hidden; background:var(--sunk)}
+.stackbar i, .stackkey i{display:block}
+.stackkey{display:flex; flex-wrap:wrap; gap:6px 16px; font-size:14px}
+.stackkey span{display:inline-flex; align-items:center; gap:6px}
+.stackkey i{width:10px; height:10px; border-radius:3px}
+.s-lazada{background:#f57224} .s-atome{background:#c7d400} .s-billease{background:#2f6fed} .s-own{background:var(--good)}
 .mixfoot{padding:18px 22px 20px; display:grid; gap:8px}
 .cashnote{display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:14px 18px; border-radius:var(--r-md);
   background:color-mix(in srgb, var(--warn) 12%, var(--card)); border:1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-size:15px; line-height:1.4}
@@ -1069,7 +1083,7 @@ body[data-state="ready"] #welcome{display:none}
         </fieldset></form>
       </section>
       <section id="cashSecMix">
-        <div class="shead"><h2>The mix</h2><span class="sub" id="cashMixNote"></span></div>
+        <div class="shead"><h2>Lenders &amp; limits</h2><span class="sub" id="cashMixNote"></span></div>
         <div class="card" id="cashMix"></div>
       </section>
       <section id="cashSecLoans" hidden>
