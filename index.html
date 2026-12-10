@@ -618,6 +618,9 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .camchartwrap rect.neg{fill:var(--bad)}
 .camchartwrap rect.hat{fill:url(#camHatch); stroke:var(--good); stroke-width:1; stroke-dasharray:3 2; vector-effect:non-scaling-stroke}
 .camchartwrap line.zero{stroke:var(--fg); stroke-width:1; vector-effect:non-scaling-stroke}
+.camchartwrap line.buy{stroke:var(--fg); stroke-width:1; stroke-dasharray:2 3; opacity:.7; vector-effect:non-scaling-stroke}
+.camchartwrap line.top{stroke:var(--line-soft); stroke-width:1; vector-effect:non-scaling-stroke}
+.camchartwrap text.lbl{fill:var(--dim); font-size:11px; font-weight:600}
 .camchartwrap line.cut{stroke:var(--warn); stroke-width:1; stroke-dasharray:4 3; vector-effect:non-scaling-stroke}
 .camkey{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--fg2); padding-top:12px}
 .camkey span{display:inline-flex; align-items:center; gap:7px}
@@ -710,6 +713,7 @@ footer{border-top:1px solid var(--line); padding-top:22px; display:flex; gap:10p
 .wirow .amt{font-size:16px}
 .wisum{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:14px 16px; background:var(--sunk); font-size:15px; line-height:1.45; border-top:1px solid var(--line-soft)}
 .walletbar{display:grid; gap:8px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line-soft)}
+.helpbox{padding-top:14px; border-top:1px solid var(--line-soft)}
 .wchips{display:flex; flex-wrap:wrap; gap:8px}
 .wchip{display:inline-flex; gap:8px; align-items:center; min-height:38px; padding:0 14px; border-radius:var(--pill); background:var(--fill); color:var(--fg); font-size:14px; transition:background .15s var(--ease), transform .12s var(--ease)}
 .wchip b{font-weight:600}
@@ -936,8 +940,8 @@ body[data-state="ready"] #welcome{display:none}
 <div class="view" data-view="camera">
   <section class="full" id="camModes">
     <div class="seg modeseg" role="radiogroup" aria-label="What you are planning">
-      <label><input type="radio" name="camMode" value="cash"><span>Cash loans &middot; second-hand X-T3</span></label>
-      <label><input type="radio" name="camMode" value="bill"><span>BillEase plan &middot; new A6400</span></label>
+      <label><input type="radio" name="camMode" value="cash"><span>Cash &amp; loans &middot; second-hand</span></label>
+      <label><input type="radio" name="camMode" value="bill"><span>BillEase instalment &middot; new</span></label>
     </div>
   </section>
   <div class="camwrap" id="camBillWrap">
@@ -1031,6 +1035,18 @@ body[data-state="ready"] #welcome{display:none}
             <label><span class="eyebrow">Camera</span><input id="cashItem" type="text" autocomplete="off"></label>
             <label><span class="eyebrow">Price, paid in cash</span><input id="cashTarget" type="number" inputmode="decimal" min="0" step="100"></label>
           </div>
+          <div class="helpbox">
+            <label class="switch" style="margin:0"><input type="checkbox" id="cashHelpOn"><span class="sl" aria-hidden="true"></span><span class="lb"><b>Someone pays part of it</b></span></label>
+            <div id="cashHelpBody" hidden>
+              <div class="camgrid2" style="margin-top:12px">
+                <label><span class="eyebrow">Who</span><input id="cashHelpWho" type="text" autocomplete="off"></label>
+                <label><span class="eyebrow">When their money comes</span><input id="cashHelpDate" type="date"></label>
+              </div>
+              <div class="downrow" style="margin-top:12px"><label class="eyebrow" for="cashHelpPct" style="margin:0">Their share</label><b class="num" id="cashHelpVal"></b></div>
+              <input id="cashHelpPct" type="range" min="0" max="100" step="5" style="width:100%">
+              <p class="sub" id="cashHelpNote" style="margin-top:6px"></p>
+            </div>
+          </div>
           <div>
             <div class="eyebrow" id="cashDelayL" style="margin-bottom:6px">When the cash arrives</div>
             <div class="seg" role="radiogroup" aria-labelledby="cashDelayL">
@@ -1073,6 +1089,10 @@ body[data-state="ready"] #welcome{display:none}
       <section id="cashSecWhatif">
         <div class="shead"><h2>What if&hellip;</h2><span class="sub">Not listed yet</span></div>
         <div class="card" id="cashWhatif"></div>
+      </section>
+      <section id="cashSecSplit" hidden>
+        <div class="shead"><h2 id="cashSplitH">If they pay more or less</h2></div>
+        <div class="card" id="cashSplit"></div>
       </section>
       <section id="cashSecWhen">
         <div class="shead"><h2>What if I wait?</h2></div>

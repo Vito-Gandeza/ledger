@@ -28,6 +28,8 @@ const CASH_DEF = {
   ],
   mix:{lazada:{amt:0, term:12}, atome:{amt:0, term:9}, billease:{amt:0, term:6}},
   committed:false, loanIds:[],
+  // someone (Dad) paying a share of the price straight to the seller, on the day their money comes
+  help:{on:false, who:"Dad", pct:50, date:""},
 };
 
 function cashOf(){
@@ -44,17 +46,25 @@ function cashOf(){
     const term = terms.includes(+m.term) ? +m.term : (terms.includes(CASH_DEF.mix[k].term) ? CASH_DEF.mix[k].term : terms[terms.length - 1] || CASH_DEF.mix[k].term);
     c.mix[k] = {amt:Math.max(0, Math.round((Number(m.amt) || 0) / 100) * 100), term};
   }
-  c.target = Math.max(0, r2(c.target)) || CASH_DEF.target;
+  c.price = Math.max(0, r2(c.target)) || CASH_DEF.target;
+  // With help on, the camera is bought the day the helper's money comes, and only "your part" is
+  // searched: their share never passes through your wallets.
+  const h = {...CASH_DEF.help, ...(s.help || {})}, hd = /^\d{4}-\d{2}-\d{2}$/.test(h.date || "") ? h.date : "";
+  c.help = {on:!!h.on, who:String(h.who || "").trim() || "Dad", pct:Math.min(100, Math.max(0, Math.round(+h.pct || 0))), date:hd};
+  c.helpAmt = c.help.on ? Math.round(c.price * c.help.pct / 100 / 100) * 100 : 0;
+  c.target = Math.max(0, c.price - c.helpAmt);
+  c.base = c.help.on && hd ? Math.max(0, daysTo(hd)) : 0;
   // The money I could add comes from the wallets themselves: every wallet that holds something counts
   // unless it is switched off, and an optional cap can only lower it. (An older saved ownMax acts as a cap.)
   const off = s.wallets || {};
   c.pool = r2(S.accounts.filter(a => off[a.id] !== false).reduce((t, a) => t + Math.max(0, a.bal), 0));
-  c.wiIn = wiPlanOn() ? wiInHand(([0, 1, 2, 3, 4].includes(+s.delay) ? +s.delay : 0) * 7) : 0;
+  c.delay = [0, 1, 2, 3, 4].includes(+c.delay) ? +c.delay : 0;
+  c.d0 = c.base + c.delay * 7;
+  c.wiIn = wiPlanOn() ? wiInHand(c.d0) : 0;
   c.pool = r2(c.pool + c.wiIn);
   c.ownCap = s.ownCap != null && s.ownCap !== "" ? Math.max(0, r2(s.ownCap)) : (s.ownMax > 0 ? r2(s.ownMax) : null);
   c.ownMax = Math.max(0, Math.floor(Math.min(c.pool, c.ownCap == null ? Infinity : c.ownCap) / 100) * 100);
   c.cushion = Math.max(0, r2(c.cushion));
-  c.delay = [0, 1, 2, 3, 4].includes(+c.delay) ? +c.delay : 0;
   c.custom = !!s.custom;
   c.loanIds = (Array.isArray(c.loanIds) ? c.loanIds : []).filter(id => loan(id));
   c.committed = !!c.committed && c.loanIds.length > 0;
@@ -69,9 +79,10 @@ function cashSet(patch, soft){
 }
 // Until you change an amount or a term yourself the mix on screen IS the best one, worked out live from the
 // limits, the wallets, the cushion and the day the cash arrives. Editing makes it yours; one tap goes back.
+const CASH_SPARE = 2000;
 let cashMixNow = null, cashBestSig = "", cashBestRes = null, cashSafestRes = null, cashWaitText = "";
 const cashSetMix = (k, patch, soft) => { const base = cashMixNow || cashOf().mix; cashSet({custom:true, mix:{...base, [k]:{...base[k], ...patch}}}, soft); };
-const cashSigOf = (cs, B, arrAt, arrAmt) => JSON.stringify([cs.target, cs.cushion, cs.ownMax, cs.delay, cs.quotes, cs.lenders, B.liq0,
+const cashSigOf = (cs, B, arrAt, arrAmt) => JSON.stringify([cs.target, cs.cushion, cs.ownMax, cs.d0, cs.quotes, cs.lenders, B.liq0,
   B.inn.reduce((s, v) => s + v, 0), B.oth.reduce((s, v) => s + v, 0), B.cam.reduce((s, v) => s + v, 0), arrAt, arrAmt]);
 
 // ---------- what a quote means ----------
@@ -258,20 +269,31 @@ function renderCash(){
   if(mode !== "cash") return;
   cashBuildMix();
 
-  const cs = cashOf(), done = cs.committed, d0 = cs.delay * 7, cam = camOf(), W = owedToMeRaw(), e = cam.expect;
+  const cs = cashOf(), done = cs.committed, d0 = cs.d0, cam = camOf(), W = owedToMeRaw(), e = cam.expect;
   const Breal = camBase(""), A = S.allowance, WI = wiActive(), scen = WI.length > 0, planOn = wiPlanOn();
   const B = planOn ? camBaseWith(Breal, WI) : Breal;
   const arrAt = e > 0 ? 7 * e : -1, arrAmt = e > 0 ? W : 0;
   const setV = (id, v) => { const el = $(id); if(el && document.activeElement !== el) el.value = v; };
   const oc = $("#cashOwnMax"); if(oc) oc.placeholder = "All " + camPhp(cs.pool);
-  setV("#cashItem", cs.item); setV("#cashTarget", cs.target); setV("#cashOwnMax", cs.ownCap == null ? "" : cs.ownCap); setV("#cashCushion", cs.cushion);
+  setV("#cashItem", cs.item); setV("#cashTarget", cs.price); setV("#cashOwnMax", cs.ownCap == null ? "" : cs.ownCap); setV("#cashCushion", cs.cushion);
   document.querySelectorAll('input[name="cashDelay"]').forEach(i => i.checked = +i.value === cs.delay);
   $("#cashFields").disabled = done;
   $("#cashState").textContent = done ? "Loans are in your ledger" : "Not taken yet";
   $("#cashOwedAmt").textContent = W > 0 ? `(${money(W)} in all)` : "(nobody owes you)";
   const ex = $("#cashExpect"); if(ex){ ex.value = String(e); ex.disabled = W <= 0; }
-  $("#cashDelayNote").textContent = cs.delay === 0 ? "The cash arrives today, so the first payments are a month away (a week for BillEase)."
+  const hp = cs.help, who = esc(hp.who);
+  $("#cashDelayNote").textContent = hp.on
+    ? `You buy on ${cashDn(addDays(today(), d0))}${cs.delay ? `, ${cs.delay} week${cs.delay > 1 ? "s" : ""} after ${hp.who}'s money comes` : `, the day ${hp.who}'s money comes`}. Any loan is taken that day, so its first payment is a month later (a week for BillEase).`
+    : cs.delay === 0 ? "The cash arrives today, so the first payments are a month away (a week for BillEase)."
     : `The cash arrives on ${cashDn(addDays(today(), d0))}, so every payment moves back ${cs.delay} week${cs.delay > 1 ? "s" : ""} and the allowances in between land first.`;
+  $("#cashDelayL").textContent = hp.on ? `When you buy` : "When the cash arrives";
+  const r0 = document.querySelector('input[name="cashDelay"][value="0"]'); if(r0) r0.nextElementSibling.textContent = hp.on ? `${hp.who}'s day` : "Today";
+  // the helper's share
+  const hOn = $("#cashHelpOn"); if(hOn) hOn.checked = hp.on;
+  $("#cashHelpBody").hidden = !hp.on;
+  setV("#cashHelpWho", hp.who); setV("#cashHelpDate", hp.date); setV("#cashHelpPct", hp.pct);
+  $("#cashHelpVal").textContent = `${hp.pct}% · ${camPhp(cs.helpAmt)}`;
+  $("#cashHelpNote").innerHTML = hp.on ? `${who} pays <b>${camPhp(cs.helpAmt)}</b> straight to the seller${hp.date ? ` on ${cashDn(hp.date)}` : " (set the day)"}. <b>Your part is ${camPhp(cs.target)}</b>: your wallets first, a loan only for what they can't safely cover.` : "";
 
   // -- the old A6400 plan still sits in Loans and still counts
   const banner = [];
@@ -288,7 +310,9 @@ function renderCash(){
   if(!done && sigNow !== cashBestSig){
     cashBestSig = sigNow; cashWaitText = "";
     cashBestRes = cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt});
-    cashSafestRes = cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:false, arrAt, arrAmt, safest:true});
+    // the safer mix: the cheapest one that keeps CASH_SPARE more than the cushion; if none can, the one that leaves the most
+    const sr = cashSolve({...cs, cushion:cs.cushion + CASH_SPARE}, B, {d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt});
+    cashSafestRes = sr && sr.safe ? sr : cashSolve(cs, B, {d0, step:500, ownMax:cs.ownMax, refine:false, arrAt, arrAmt, safest:true});
   }
   let mixNow = cs.mix;
   if(live && cashBestRes && cashBestRes.best){
@@ -328,8 +352,9 @@ function renderCash(){
   });
   cashTermsSig = termsSig;
   const own = cs.target - sumAmt, pct = cs.target ? Math.min(100, Math.round(sumAmt / cs.target * 100)) : 0;
+  const ofWhat = cs.helpAmt ? `your ${camPhp(cs.target)} part` : camPhp(cs.target);
   $("#mixfoot").innerHTML = `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${cs.target}" aria-valuenow="${Math.min(sumAmt, cs.target)}" aria-label="Borrowed so far"><i style="width:${pct}%"></i></div>
-    <p class="sub">${camPhp(sumAmt)} borrowed of ${camPhp(cs.target)}${own > 0 ? `, so <b>${camPhp(own)} would come from your wallets</b>${own > cs.pool ? ` <span class="bad">(the wallets switched on hold only ${camPhp(cs.pool)})</span>` : ""}` : own < 0 ? `, which is <b>${camPhp(-own)} more than the camera costs</b> (it stays in your wallets)` : ", the whole price"}.</p>`;
+    <p class="sub">${camPhp(sumAmt)} borrowed of ${ofWhat}${own > 0 ? `, so <b>${camPhp(own)} would come from your wallets</b>${own > cs.pool ? ` <span class="bad">(the wallets switched on hold only ${camPhp(cs.pool)})</span>` : ""}` : own < 0 ? `, which is <b>${camPhp(-own)} more than the camera costs</b> (it stays in your wallets)` : ", the whole price"}.</p>`;
   $("#cashSecMix").hidden = done;
 
   // -- the walk
@@ -350,7 +375,7 @@ function renderCash(){
   } else if(!sumAmt){
     if(live && own > 0 && cashBestRes && cashBestRes.best && cashBestRes.best.parts.length === 0){
       head = ok ? "You wouldn't need a loan." : "Your wallets can't quite cover it.";
-      sub = `${camPhp(own)} from your wallets and what-if money covers the ${camPhp(cs.target)}. The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}.`;
+      sub = `${camPhp(own)} from your wallets${cs.wiIn > 0 ? " and what-if money" : ""} covers ${cs.helpAmt ? `your ${camPhp(cs.target)} part` : `the ${camPhp(cs.target)}`}. The least you'd have is ${camPhp(R.min)}, on ${nice(camWhen(R.minDay))}.`;
       pill = ok ? ["on", "No loan"] : [R.min < 0 ? "bad" : "warn", R.min < 0 ? "Goes negative" : "Tight"];
     } else { head = "No lender to borrow from."; sub = "Switch on at least one lender that has a quote, or set an amount for one below."; pill = ["warn", "Nothing chosen"]; }
   } else if(anyBad){
@@ -371,7 +396,7 @@ function renderCash(){
   if(!done && sumAmt && !anyBad){
     const spare = R.min - cs.cushion;
     if(ok && spare < 500) notes += `<p class="sub notep"><b>Only ${camPhp(spare)} to spare at the tightest point (${nice(camWhen(R.minDay))}).</b> Payments for amounts you weren't quoted are estimates, so a few hundred pesos of margin is worth keeping.${cs.cushion < 500 ? ` <button type="button" class="linkbtn" data-cash-cushion="500">Keep ₱500 spare</button>` : ""}</p>`;
-    if(live && bestR && safeR && safeR.min - bestR.min >= 200){
+    if(live && bestR && safeR && bestR.min - cs.cushion < CASH_SPARE && safeR.min - bestR.min >= 200){
       const sp = Object.assign(safeR.parts.map(p => ({...p})), {own:safeR.own});
       notes += `<p class="sub notep">A safer mix leaves <b>${camPhp(safeR.min - cs.cushion)}</b> to spare for <b>${camPhp(safeR.interest - bestR.interest)}</b> more in interest: ${partsTxt(sp)}. <button type="button" class="linkbtn" data-cash-safe>Use the safer mix</button></p>`;
     }
@@ -390,7 +415,7 @@ function renderCash(){
   const mixHTML = done || (!sumAmt && !(own > 0)) ? "" : `<div class="mixlist"><div class="eyebrow">${live ? "Best mix for your limits" : "Your own mix"}</div>${mixRows.join("")}</div>`;
   $("#cashVerdict").innerHTML = `<div class="verdict">
     <div class="vmain">
-      <div class="eyebrow">${esc(cs.item)} · ${camPhp(cs.target)} in cash ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
+      <div class="eyebrow">${esc(cs.item)} · ${camPhp(cs.price)} in cash${cs.helpAmt ? ` · ${who} pays ${camPhp(cs.helpAmt)}${hp.date ? ` on ${nice(hp.date)}` : ""}, your part ${camPhp(cs.target)}` : ""} ${W > 0 ? `· ${money(W)} owed to you, ${e ? `counted from week ${e}` : "not counted"}` : ""}</div>
       <h2 class="vhead">${head}</h2>
       <p class="sub vsub">${sub}${planOn ? ` <b>Counting ${WI.length} what-if${WI.length > 1 ? "s" : ""}.</b>` : ""}${cashMsg ? ` <b>${cashMsg}</b>` : ""}</p>
       ${mixHTML}
@@ -435,6 +460,7 @@ function renderCash(){
   const WIshow = scen && (planOn || wiOf().show);
   cashTables(cs, WIshow ? B2 : B, WIshow ? R2 : R, evs, ownNow, d0, W, e, A, done, WIshow ? WI : null, planOn);
   cashCompare(cs, B, arrAt, arrAmt, W, done);
+  cashSplit(cs, B, arrAt, arrAmt, done);
   cashQuotesCard(cs);
 }
 let cashMsg = "";
@@ -461,7 +487,7 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi, planOn){
   const weeks = Math.min(blocks.length, Math.max(12, lastBlock + 4));
   const pts = blocks.slice(0, weeks).map((b, w) => ({w, bal:r2(R.end[b.i1]), wait: e > 0 && b.i1 >= 7 * e ? 0 : W}));
   const hi = Math.max(1, ...pts.map(p => p.bal + p.wait)), lo = Math.min(0, ...pts.map(p => p.bal));
-  const VW = 720, VH = 190, pad = 8, span = hi - lo, y = v => pad + (VH - 2 * pad) * (hi - v) / span, y0 = y(0), bw = VW / pts.length;
+  const VW = 720, VH = 200, pad = 8, padT = 20, span = hi - lo, y = v => padT + (VH - padT - pad) * (hi - v) / span, y0 = y(0), bw = VW / pts.length;
   const bars = pts.map((p, i) => {
     const x = (i * bw + bw * 0.16).toFixed(1), w = (bw * 0.68).toFixed(1);
     const hat = p.wait > 0 ? `<rect class="hat" x="${x}" y="${y(p.bal + p.wait).toFixed(1)}" width="${w}" height="${Math.max(1, y(p.bal) - y(p.bal + p.wait)).toFixed(1)}"/>` : "";
@@ -469,9 +495,13 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi, planOn){
     return hat + `<rect class="${p.bal < cs.cushion ? (p.bal < 0 ? "neg" : "low") : "pos"}" x="${x}" y="${top.toFixed(1)}" width="${w}" height="${h.toFixed(1)}"/>`;
   }).join("");
   const cut = cs.cushion > 0 ? `<line class="cut" x1="0" x2="${VW}" y1="${y(cs.cushion).toFixed(1)}" y2="${y(cs.cushion).toFixed(1)}"/>` : "";
+  // the week you buy, and the top of the scale, so the bars can be read without hovering
+  const bi = !done && d0 > 0 ? blocks.findIndex(b => b.i0 <= d0 && d0 <= b.i1) : -1;
+  const buy = bi >= 0 && bi < weeks ? `<line class="buy" x1="${(bi * bw + bw / 2).toFixed(1)}" x2="${(bi * bw + bw / 2).toFixed(1)}" y1="16" y2="${VH}"/><text class="lbl" x="${(bi * bw + bw / 2 + 4).toFixed(1)}" y="12">Buy ${nice(addDays(today(), d0))}</text>` : "";
+  const scale = `<line class="top" x1="0" x2="${VW}" y1="${y(hi).toFixed(1)}" y2="${y(hi).toFixed(1)}"/><text class="lbl" x="${VW - 2}" y="12" text-anchor="end">top ${camPhp(hi)}</text>`;
   $("#cashChart").innerHTML = `<div class="camchartwrap"><svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Money at the end of each of the next ${weeks} weeks">
       <defs><pattern id="camHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="2.4"/></pattern></defs>
-      ${bars}${cut}<line class="zero" x1="0" x2="${VW}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}"/></svg>
+      ${bars}${cut}${buy}${scale}<line class="zero" x1="0" x2="${VW}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}"/></svg>
     <div class="wkaxis"><span>${nice(today())}</span><span class="${R.min < 0 ? "bad" : ""}">least you'd have: ${camPhp(R.min)}, ${nice(camWhen(R.minDay))}</span><span>${nice(addDays(today(), blocks[weeks - 1].i1))}</span></div>
     <div class="camkey"><span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="pos" width="14" height="14" rx="3"/></svg>Money you'd have, end of each week</span>
       ${W > 0 ? `<span><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hat" x="1" y="1" width="12" height="12" rx="3"/></svg>Still owed to you, ${e ? `expected in ${e} week${e > 1 ? "s" : ""}` : "not counted"}</span>` : ""}
@@ -489,7 +519,7 @@ function cashTables(cs, B, R, evs, own, d0, W, e, A, done, wi, planOn){
     if(bk.i0 === 0 && arrearsTotal() > 0) line("", "Overdue payments cleared first", -arrearsTotal(), "out");
     for(let i = bk.i0; i <= bk.i1; i++){
       const d = addDays(today(), i);
-      if(i === d0 && own) line(d, own > 0 ? `${cs.item}: the part from your wallets` : "Borrowed cash left over", -own, "cam");
+      if(i === d0 && own) line(d, own > 0 ? `${cs.item}: ${cs.helpAmt ? "your part" : "the part"} from your wallets` : "Borrowed cash left over", -own, "cam");
       if(e > 0 && i === 7 * e) line(d, "People pay you back", W, "in");
       for(const x of B.who[i]) line(d, x.n, -x.a, x.a < 0 ? "in" : "out");
       for(const x of (evBy.get(i) || [])) line(d, x.name, -x.amt, "cam");
@@ -543,16 +573,17 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
   wEl.innerHTML = oEl.innerHTML = `<div class="empty">Working it out…</div>`;
   setTimeout(() => {
     if(tok !== cashTok) return;
-    const solve = (delay, ownMax) => cashSolve(cs, B, {d0:delay * 7, step:1000, ownMax, refine:false, arrAt: arrAt < 0 ? -1 : arrAt, arrAmt});
+    const solve = (delay, ownMax) => cashSolve(cs, B, {d0:cs.base + delay * 7, step:1000, ownMax, refine:false, arrAt: arrAt < 0 ? -1 : arrAt, arrAmt});
     const rowOf = (r, extra) => !r ? `<span class="dim">no lender is set up</span>` : r.safe
       ? `<span class="ok">Safe</span> · interest <b class="num">${camPhp(r.best.interest)}</b> · least ${camPhp(r.best.min)}${extra || ""}`
       : `<span class="bad">Short ${camPhp(cs.cushion - r.best.min)}</span> at the best · least ${camPhp(r.best.min)}`;
     // waiting
     let w = `<div class="cmprows">`, firstSafe = -1;
+    const liveBest = !cs.custom && cashBestRes && cashBestRes.best ? cashBestRes : null;
     for(let d = 0; d <= 4; d++){
-      const r = solve(d, cs.ownMax);
+      const r = d === cs.delay && liveBest ? liveBest : solve(d, cs.ownMax);
       if(firstSafe < 0 && r && r.safe) firstSafe = d;
-      w += `<button type="button" class="cmprow ${d === cs.delay ? "on" : ""}" data-cash-delay="${d}" aria-pressed="${d === cs.delay}"><span class="cl"><b>${d === 0 ? "Today" : `In ${d} week${d > 1 ? "s" : ""}`}</b><span class="sub">${cashDn(addDays(today(), d * 7))}</span></span><span class="cr">${rowOf(r)}</span></button>`;
+      w += `<button type="button" class="cmprow ${d === cs.delay ? "on" : ""}" data-cash-delay="${d}" aria-pressed="${d === cs.delay}"><span class="cl"><b>${d === 0 ? (cs.help.on ? `${esc(cs.help.who)}'s day` : "Today") : cs.help.on ? `${d} week${d > 1 ? "s" : ""} later` : `In ${d} week${d > 1 ? "s" : ""}`}</b><span class="sub">${cashDn(addDays(today(), cs.base + d * 7))}</span></span><span class="cr">${rowOf(r)}</span></button>`;
     }
     cashWaitText = firstSafe > cs.delay ? `Taking the loans ${firstSafe === 0 ? "today" : "in " + firstSafe + " week" + (firstSafe > 1 ? "s" : "")} would make a safe mix possible: see "What if I wait?".` : "";
     const hint = $("#cashWaitHint"); if(hint) hint.textContent = cashWaitText;
@@ -571,6 +602,45 @@ function cashCompare(cs, B, arrAt, arrAmt, W, done){
     }
     oEl.innerHTML = o + `</div><p class="sub camnote" style="padding-top:12px">A little of your own money can avoid a longer, dearer loan. It only helps if your wallets can spare it, which is what the "least" figure checks. Tap one to cap what you'd add; "All my wallets" lets the best mix use whatever it can.</p>`;
   }, 30);
+}
+
+// If the helper pays more or less than planned: what your part becomes, and whether the wallets cover it
+// or which loan would. Worked out after the page paints, like the waiting table.
+let cashSplitSig = "", cashSplitTok = 0;
+const cashSplitPart = (cs, p) => Math.max(0, cs.price - Math.round(cs.price * p / 100 / 100) * 100);
+function cashSplitRow(cs, B, p, arrAt, arrAmt, known){
+  const need = cashSplitPart(cs, p), cs2 = {...cs, target:need};
+  const walk = cashWalk(B, [], need, cs.d0, arrAt, arrAmt);
+  if(need <= cs.ownMax && walk.min >= cs.cushion - 1e-9) return {p, need, loan:0, own:need, interest:0, min:walk.min, minDay:walk.minDay, safe:true, parts:[]};
+  const r = known || cashSolve(cs2, B, {d0:cs.d0, step:500, ownMax:cs.ownMax, refine:true, arrAt, arrAmt});
+  if(!r || !r.best) return {p, need, none:true, min:walk.min, minDay:walk.minDay, safe:false, parts:[]};
+  const b = r.best, loan = b.parts.reduce((t, x) => t + x.amt, 0);
+  return {p, need, loan, own:b.own, interest:b.interest, min:b.min, minDay:b.minDay, safe:r.safe, parts:b.parts};
+}
+function cashSplit(cs, B, arrAt, arrAmt, done){
+  const sec = $("#cashSecSplit"), el = $("#cashSplit"); if(!sec || !el) return;
+  sec.hidden = done || !cs.help.on;
+  if(sec.hidden){ cashSplitSig = ""; return; }
+  $("#cashSplitH").textContent = `If ${cs.help.who} pays more or less`;
+  const sig = cashSigOf(cs, B, arrAt, arrAmt) + "|" + cs.price + "|" + cs.help.pct;
+  if(sig === cashSplitSig) return;
+  cashSplitSig = sig; const tok = ++cashSplitTok;
+  el.innerHTML = `<div class="empty">Working it out…</div>`;
+  setTimeout(() => {
+    if(tok !== cashSplitTok) return;
+    const shares = [...new Set([30, 40, 50, 60, 70, cs.help.pct])].sort((a, b) => a - b);
+    const rows = shares.map(p => {
+      const r = cashSplitRow(cs, B, p, arrAt, arrAmt, p === cs.help.pct && !cs.custom ? cashBestRes : null), on = p === cs.help.pct;
+      const tail = ` · least ${camPhp(r.min)}${r.minDay >= 0 ? `, ${nice(camWhen(r.minDay))}` : ""}`;
+      const res = r.none ? `<span class="bad">Short ${camPhp(cs.cushion - r.min)}</span> and no lender is switched on`
+        : !r.safe ? `<span class="bad">Short ${camPhp(cs.cushion - r.min)}</span> even with loans${tail}`
+        : !r.loan ? `<span class="ok">No loan needed</span> · all from your wallets${tail}`
+        : `Borrow <b class="num">${camPhp(r.loan)}</b> (${r.parts.map(x => `${cs.lenders[x.k].name} ${camPhp(x.amt)}, ${x.term} mo`).join(" + ")}) · interest <b class="num">${camPhp(r.interest)}</b>${tail}`;
+      return `<button type="button" class="cmprow ${on ? "on" : ""}" data-cash-pct="${p}" aria-pressed="${on}"><span class="cl"><b>${esc(cs.help.who)} ${p}%</b><span class="sub">${camPhp(cs.price - r.need)} · you ${camPhp(r.need)}</span></span><span class="cr">${res}</span></button>`;
+    });
+    const on = CASH_KEYS.filter(k => cs.lenders[k].on).map(k => cs.lenders[k].name);
+    el.innerHTML = `<div class="cmprows">${rows.join("")}</div><p class="sub camnote" style="padding-top:12px">Each row buys on ${cashDn(addDays(today(), cs.d0))} and pays your part from your wallets first; a loan only covers what they can't spare without dipping under ${camPhp(cs.cushion)}. Loans already in your ledger are counted in every row. ${on.length ? `Lenders used: ${on.join(", ")} (switch them in The mix).` : "No lender is switched on, so only your wallets are tried."} Tap a row to plan with it.</p>`;
+  }, 40);
 }
 
 function cashQuotesCard(cs){
@@ -616,7 +686,7 @@ function askQuote(k, q){
   });
 }
 function cashCommit(){
-  const cs = cashOf(), d0 = cs.delay * 7, ids = [], mix = cashMixNow || cs.mix;
+  const cs = cashOf(), d0 = cs.d0, ids = [], mix = cashMixNow || cs.mix;
   for(const k of CASH_KEYS){
     const m = mix[k]; if(!cs.lenders[k].on || !(m.amt > 0) || !cashValid(cs, k, m.term, m.amt)) continue;
     const L = cs.lenders[k], pm = cashPay(cs, k, m.amt, m.term), n = cashN(cs, k, m.term), start = addDays(today(), d0);
@@ -636,6 +706,12 @@ cashOn("#cashTarget", "change", e => { const v = parseFloat(e.target.value); if(
 cashOn("#cashOwnMax", "change", e => cashSet({ownMax:0, ownCap:e.target.value.trim() === "" ? null : Math.max(0, parseFloat(e.target.value) || 0)}));
 cashOn("#cashCushion", "change", e => cashSet({cushion:Math.max(0, parseFloat(e.target.value) || 0)}));
 cashOn("#cashExpect", "change", e => camSet({expect:+e.target.value}));
+const cashHelpSet = (patch, soft) => { cashMsg = ""; cashSet({help:{...cashOf().help, ...patch}}, soft); };
+cashOn("#cashHelpOn", "change", e => cashHelpSet({on:e.target.checked}));
+cashOn("#cashHelpWho", "input", e => cashHelpSet({who:e.target.value}, true));
+cashOn("#cashHelpDate", "change", e => cashHelpSet({date:e.target.value}));
+cashOn("#cashHelpPct", "input", e => { const cs = cashOf(), p = +e.target.value; $("#cashHelpVal").textContent = `${p}% · ${camPhp(cs.price - cashSplitPart(cs, p))}`; });
+cashOn("#cashHelpPct", "change", e => cashHelpSet({pct:+e.target.value}));
 document.querySelectorAll('input[name="cashDelay"]').forEach(i => i.addEventListener("change", () => { cashMsg = ""; cashSet({delay:+i.value}); }));
 document.querySelectorAll('input[name="camMode"]').forEach(i => i.addEventListener("change", () => camSet({mode:i.value})));
 const cashMixEl = $("#cashMix");
@@ -661,6 +737,7 @@ $("#camCashWrap")?.addEventListener("click", e => {
     const id = S.camera.loanId; S.loans = S.loans.filter(x => x.id !== id); S.accounts.forEach(a => { if(a.loanId === id) a.loanId = ""; });
     logIt("Removed the Sony A6400 plan from loans"); camSet({loanId:"", committed:false});
   }
+  if(t.dataset.cashPct != null) cashHelpSet({pct:+t.dataset.cashPct});
   if(t.dataset.cashDelay != null){ cashMsg = ""; cashSet({delay:+t.dataset.cashDelay}); }
   if(t.dataset.cashOwn != null) cashSet({ownMax:0, ownCap:t.dataset.cashOwn === "all" ? null : +t.dataset.cashOwn});
   if(t.dataset.cashWallet){ const w = {...((S.cash && S.cash.wallets) || {})}; w[t.dataset.cashWallet] = w[t.dataset.cashWallet] === false; cashSet({wallets:w}); }

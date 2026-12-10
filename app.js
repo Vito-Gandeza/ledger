@@ -1409,6 +1409,13 @@ function demo(){
     S.cash = null; S.accounts[0].bal = 20000; S.allowance.amount = 800;
     const used = cashSolve(cashOf(), camBase(""), {d0:0, step:500, ownMax:cashOf().ownMax, refine:true, arrAt:-1, arrAmt:0});
     ok(used.best.own > 0 && used.best.interest < 15003, "with plenty in the wallets the best mix uses some of it and costs less", [used.best.own, used.best.interest]);
+    // someone paying a share: only your part is searched, and you buy the day their money comes
+    S.cash = {target:65000, delay:1, help:{on:true, who:"Dad", pct:50, date:addDays(today(), 25)}};
+    const hc = cashOf();
+    ok(hc.price === 65000 && hc.helpAmt === 32500 && hc.target === 32500 && hc.d0 === 32, "a 50% share halves your part and moves the buying day to theirs (plus any wait)", [hc.target, hc.d0]);
+    ok(cashSplitPart(hc, 30) === 45500 && cashSplitPart(hc, 70) === 19500, "the split table works out your part for each share");
+    S.cash = {target:65000, help:{on:false, pct:50, date:addDays(today(), 25)}};
+    ok(cashOf().target === 65000 && cashOf().d0 === 0, "switched off, the whole price is yours and you buy today");
     S = S0;
   }
   // --- the camera plan walks the days: a dip between two paydays is found ---
