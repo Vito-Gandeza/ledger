@@ -128,7 +128,7 @@ setTab = function(t){
   const before = document.body.dataset.tab;
   _setTab(t);
   if(document.body.dataset.tab !== before){ sfx.play("nav"); motionEnter(); }
-  moveInd();
+  moveInd(); renderGlance();
 };
 addEventListener("resize", moveInd);
 const dateLine = $("#tabDate");
@@ -211,3 +211,6 @@ matchMedia("(min-width:1500px)").addEventListener?.("change", renderGlance);
 
 // first paint
 requestAnimationFrame(() => { moveInd(); renderGlance(); motionEnter(); });
+// the first paint can land before this file loads (or before synced data arrives): catch up shortly after
+addEventListener("load", () => setTimeout(() => { renderGlance(); moveInd(); }, 300));
+setTimeout(renderGlance, 1500);
